@@ -1,13 +1,13 @@
 # Smart home (planned)
 
-The Pi as the hub for the flat's lights: smart bulbs in several rooms and a smart plug, controlled locally from pi-cast (web app, TV, iPhone Shortcuts) with no cloud in the loop. **Status (2026-12-08): planned, nothing bought or built yet.** Decisions here come from talks with the user; open points are marked.
+The Pi as the hub for the flat's lights: smart bulbs in several rooms and a smart plug, controlled locally from pi-cast (web app, TV, iPhone Shortcuts) with no cloud in the loop. **Status (2026-12-11): one set of bulbs and an LSC plug bought; the first bulb works locally (§2.1), tested from the PC on another Wi-Fi while away from home. Nothing built in pi-cast yet.** Decisions here come from talks with the user; open points are marked.
 
 Hardware limits from DESIGN §4 still apply: a Pi 3 (1 GB RAM, 1.2 GHz since the power fix) that also plays video, so no Home Assistant or Zigbee stack next to pi-cast. The lights become part of pi-cast instead.
 
 ## 1. Hardware
 
 - **Bulbs:** Action "LSC Smart Connect Smarte LED-Leuchtmittel" (art. 3208075), a set of 3 for 12,95 €: E27, 8 W, 700 lm, colour plus tunable white, dimmable, Wi-Fi (2.4 GHz only). Plan: two sets, six bulbs.
-- **Smart plug** for the fairy lights in the hall: an LSC Smart Connect plug (same Tuya setup as the bulbs) or a Shelly Plug S (open local HTTP API, no key, sturdier; costs more). Not decided.
+- **Smart plug** for the fairy lights in the hall: an LSC Smart Connect plug (same Tuya setup as the bulbs) or a Shelly Plug S (open local HTTP API, no key, sturdier; costs more). **Decided: the LSC plug** (bought 2026-12-11, not paired yet).
 - **Buy one set first** and test local control from the Pi before buying the second (§2: some newer LSC models have quirks).
 
 | Room | Lights |
@@ -29,7 +29,22 @@ LSC Smart Connect devices are Tuya devices.
 4. **Re-pairing or resetting a device gives it a new key**: get it again.
 5. Optional: block the devices' internet access in the Fritzbox, so they only work locally.
 
-Things to check on the first bulb: protocol version (3.3/3.4/3.5), the datapoints (on/off, mode, brightness, colour temperature, colour), the lowest brightness, how fast and how smoothly it changes (commands per second, built-in fades), and its power-on behaviour setting.
+### 2.1 The first bulb (tested 2026-12-11)
+
+- **Setup:** paired with the **Smart Life** app (Volcano Technology), not the LSC app: the Tuya IoT platform links Smart Life / Tuya Smart accounts by QR code, the LSC app's usually not. Cloud project "Smart Home", data center Central Europe, default API services (IoT Core with the free basic pack + Authorization Token Management; the IoT Core trial has to be renewed now and then, which matters only for the wizard). Then `python -m tinytuya wizard -key … -secret … -region eu -yes` in `data/tuya/` fetched the key; `devices.json` there holds id, key, IP, version and the datapoint mapping, `tinytuya.json` the cloud credentials (both git-ignored). The bulb is moving to the home Wi-Fi: pair again there, then run the wizard again (new key, new IP; the device id changes on every pairing too).
+- **Model:** "LSC SMART GLS A60", **protocol 3.5**, which tinytuya 1.21 handles.
+- **Datapoints:** 20 `switch_led`; 21 `work_mode` (white / colour / scene / music); 22 `bright_value_v2` 10–1000; 23 `temp_value_v2` 0–1000 (warm → cold); 24 `colour_data_v2` as hex `HHHHSSSSVVVV` (h 0–360, s and v 0–1000); 25 `scene_data_v2` (scenes with jump/gradient units and durations); 26 `countdown_1` (s); 27 `music_data`; 28 `control_data` (direct/gradient); 33 `power_memory`; 34 `do_not_disturb`.
+- **Speed:** a command takes 10–70 ms over a persistent connection; 20 commands a second were accepted without drops. A reply carries the bulb's previous state report, not the value just sent: read state with `status()` or track it in software.
+- **Smoothing:** the bulb fades every change by itself (well under a second), so a plain jump looks good. The scene mode's durations (DP 25 gradient units) make no visible difference: always the same short fade.
+- **Fades: DP 28 `control_data` in gradient mode, 10 steps a second, on a perceptual curve.** Tested 2026-12-11, step by step with the user watching:
+  - DP 22 brightness steps look steppy, at any rate from one step every 2 s to 4 a second (12 units a step); smooth only with 1-unit steps (1 % → 20 % in 20 s), and a perceptual curve over the full range is still blocky in the middle.
+  - DP 28 in direct mode: blocky.
+  - **DP 28 in gradient mode with the curve `10 + 990·x^2.2`: smooth**, up and down, in 20 s, 10 s and 5 s (5 s looked good). 20 steps a second looked the same as 10.
+  - Format of DP 28: a hex string, 1 digit mode (0 direct, 1 gradient), then 4 digits each for h, s, v, bright, temp. White: h = s = v = 0, e.g. `1` `0000` `0000` `0000` `01f4` `0000` = 50 % warm. DP 28 is a live channel (the app's slider): it changes the light without updating the stored DP 22, so set DP 22 to the target at the end of a fade.
+  - Sent with `nowait` over one persistent connection; 80 fast DP 22 commands once stalled the next confirmed command for ~30 s (retries), so the worker should send fades without waiting for replies and resync with `status()` afterwards.
+- **Lowest brightness:** 1 % (10) in white and in colour (v 10) is dim but clearly on, "a little light", far from dark. Matches §4's "faintly on" for the wake-up light; "nearly off" isn't possible.
+- **Still to check:** the power-on behaviour after the wall switch (DP 33); colour and colour-temperature fades over DP 28 (likely the same).
+- **The plug** ("LSC Power Plug EU incl. Power meter", protocol 3.5) works locally too: DP 1 on/off, 9 countdown, 17 energy (kWh, scale 3), 18 current (mA), 19 power (W, scale 1), 20 voltage (V, scale 1), 38 state after a power cut (`memory` now), 41 child lock.
 
 Keys are secrets: they go in `data/` (not in git), never in this repo.
 
@@ -134,9 +149,8 @@ Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit br
 
 ## 10. Open points
 
-- Which plug for the fairy lights (LSC or Shelly).
 - Hall or bathroom for the last bulb (recommended: hall).
-- Whether the first LSC bulb works locally, and how well it dims and fades.
+- The bulb's power-on behaviour after the wall switch (§2.1, §5).
 - A Fritzbox user for TR-064 presence, or ping only.
 - Whether the flatmate wants their phone counted (it's needed for "away").
 - Whether HomeKit lets the flatmate in without a home hub (§8.3); else they use the web app, Siri Shortcuts and NFC.

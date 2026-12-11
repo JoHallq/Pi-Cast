@@ -54,7 +54,7 @@ This note is tracked so it's on every machine the user works from (PC and laptop
 
 ## Open work (ask which)
 
-- **Smart home** (planned with the user on 2026-12-08): `docs/SMART-HOME.md`. Next step there: the user buys one set of LSC bulbs and pairs one; then test local control from the Pi (tinytuya) before designing anything.
+- **Smart home** (planned with the user on 2026-12-08): `docs/SMART-HOME.md`. The first bulb works locally (tested from the PC on 2026-12-11, results in §2.1; key and IP in `data/tuya/` on the PC, they change when the bulb is paired again at home). Fades (DP 28 gradient) and the plug are tested too. Next: build `bin/lights.py` and `src/lights.js`.
 
 - Ideas and bigger items: DESIGN §5 (faster YouTube start, Twitch chat now that power is fixed, party games, profiles, AirPlay mirroring, a smart lamp with a local API).
 - Radio station logos (radio-browser has `favicon` URLs; the tiles show initials).
