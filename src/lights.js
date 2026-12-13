@@ -37,6 +37,12 @@ const DAYLIGHT = [
   [0, 30, 100, 35], [5, 30, 100, 35], [6.5, 32, 85, 50], [8, 35, 50, 85], [10, 38, 20, 100],
   [16, 38, 20, 100], [18, 35, 45, 90], [20, 32, 70, 70], [22, 31, 90, 50], [23, 30, 100, 40], [24, 30, 100, 35],
 ];
+// Following the sun: from half an hour before sunset to half an hour after it
+// (and the same around sunrise, backwards) AUTO turns at least this warm, so a
+// winter evening at 16:30 isn't lit like noon. The clock curve wins where it's
+// warmer still (late evening, night).
+const DUSK = { h: 32, s: 75, brightness: 75 };
+const DUSK_RAMP = 30 * 60 * 1000;
 const AUTO_EVERY = 5 * 60 * 1000;
 const AUTO_FADE = 60; // each step, unnoticed
 const AUTO_ON_FADE = 1; // a light just switched on elsewhere
@@ -94,8 +100,26 @@ export function wakeLook(now, at) {
   return { h: Math.round(lerp(WAKE_FROM.h, WAKE_TO.h)), s: Math.round(lerp(WAKE_FROM.s, WAKE_TO.s)), brightness: Math.round(brightness) };
 }
 
-/** The AUTO look at a time: { h: 0-360, s: 0-100, brightness: 1-100 }. */
-export function daylightLook(date = new Date(), curve = DAYLIGHT) {
+/**
+ * The AUTO look at a time: { h: 0-360, s: 0-100, brightness: 1-100 }. With
+ * `sun` ({ rise, set } as Dates), at least as warm as DUSK while it's dark.
+ */
+export function daylightLook(date = new Date(), curve = DAYLIGHT, sun = null) {
+  const look = clockLook(date, curve);
+  if (!sun) return look;
+  const now = date.getTime();
+  const ramp = (edge) => clamp((now - edge + DUSK_RAMP) / (2 * DUSK_RAMP), 0, 1);
+  const dark = Math.max(ramp(sun.set.getTime()), 1 - ramp(sun.rise.getTime()));
+  if (!dark) return look;
+  const toward = (a, b) => Math.round(a + (b - a) * dark);
+  return {
+    h: Math.min(look.h, toward(look.h, DUSK.h)),
+    s: Math.max(look.s, toward(look.s, DUSK.s)),
+    brightness: Math.max(1, Math.min(look.brightness, toward(look.brightness, DUSK.brightness))),
+  };
+}
+
+function clockLook(date, curve) {
   const t = date.getHours() + date.getMinutes() / 60;
   const i = Math.max(1, curve.findIndex(([hour]) => hour > t));
   const [t0, ...a] = curve[i - 1];
@@ -304,7 +328,9 @@ export default class Lights extends EventEmitter {
       const look = wakeLook(Date.now(), Date.parse(wake.at));
       if (look) return look;
     }
-    return daylightLook(new Date(), this.config.daylight ?? DAYLIGHT);
+    const place = this.getPlace();
+    const now = new Date();
+    return daylightLook(now, this.config.daylight ?? DAYLIGHT, place && sunTimes(now, place.lat, place.lon));
   }
 
   /**
@@ -369,6 +395,15 @@ export default class Lights extends EventEmitter {
     else delete this.config.wake;
     this.log.info(next ? `lights: wake-up light set for ${next.toLocaleString()}` : 'lights: wake-up light cleared');
     this.#save();
+    // The alarm comes from the bedtime shortcut: the room's lights go off (unless
+    // the wake-up light is about to start anyway).
+    if (next && next - Date.now() > WAKE_LEAD && this.ready) {
+      for (const id of this.#roomDevices(room)) {
+        if (!this.states.get(id)?.state?.on) continue;
+        this.log.info(`lights: ${this.#name(id)} off (bedtime)`);
+        this.setDevice(id, { on: false, fade: 5 });
+      }
+    }
     this.#wake(); // an alarm less than half an hour away starts now
     this.emit('change', this.view());
     return { ok: true, wake: this.#wakeView() };
