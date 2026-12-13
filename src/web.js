@@ -115,15 +115,14 @@ export default function createWebServer({
   }));
 
   // Smart lights (docs/SMART-HOME.md). Live changes arrive over SSE ('lights').
-  // Body for a device or room: { on, brightness, temperature, color, fade }, each optional.
+  // Body for a device or room: { on, brightness, temperature, color, auto, fade }, each optional.
+  // A brightness, temperature or colour makes a bulb MANUAL, { auto: true } AUTO again.
   app.get('/api/lights', (req, res) => res.json(lights.view()));
   app.post('/api/lights/device/:id', action((body, req) => lights.setDevice(req.params.id, body)));
   app.put('/api/lights/device/:id', action((body, req) => lights.configure(req.params.id, body)));
   app.post('/api/lights/room/:room', action((body, req) => lights.setRoom(req.params.room, body)));
   app.post('/api/lights/all', action((body) => lights.setRoom('*', body)));
   app.post('/api/lights/reload', action(() => lights.reload()));
-  // Bulbs that are on follow the time of day in colour temperature: { on }.
-  app.put('/api/lights/daylight', action((body) => lights.setDaylight(body.on)));
   app.post('/api/scene/:id', action((body, req) => lights.scene(req.params.id)));
 
   // Icons follow the current accent.

@@ -19,7 +19,7 @@ const DEFAULT_ROOMS = [
 ];
 // `set`: room id (or "*" for every light) -> what to do; `fade` in seconds.
 const DEFAULT_SCENES = [
-  { id: 'alles-an', name: 'Alles an', fade: 1, set: { '*': { on: true, brightness: 80 } } },
+  { id: 'alles-an', name: 'Alles an', fade: 1, set: { '*': { on: true, auto: true } } },
   { id: 'alles-aus', name: 'Alles aus', fade: 2, set: { '*': { on: false } } },
   { id: 'kino', name: 'Kino', fade: 3, set: { wohnzimmer: { on: true, brightness: 8, temperature: 0 }, kueche: { on: false }, flur: { on: false } } },
   { id: 'gute-nacht', name: 'Gute Nacht', fade: 5, set: { '*': { on: false } } },
@@ -27,21 +27,28 @@ const DEFAULT_SCENES = [
 
 const MAX_FADE = 3600; // the wake-up light fades for half an hour
 
-// Daylight (docs/SMART-HOME.md §4): bulbs that are on follow the time of day in
-// colour temperature (0 warm .. 100 cold); their brightness stays. [hour, temperature],
-// linear in between.
-const DAYLIGHT = [[0, 0], [5, 0], [7, 40], [10, 70], [16, 70], [19, 35], [21.5, 10], [23, 0], [24, 0]];
-const DAYLIGHT_EVERY = 5 * 60 * 1000;
-const DAYLIGHT_FADE = 60; // each step, unnoticed
-const DAYLIGHT_ON_FADE = 1; // a light just switched on
-const DAYLIGHT_SLACK = 2; // closer than this: leave it
+// AUTO (docs/SMART-HOME.md §4): a bulb in AUTO follows the time of day in colour
+// mode (the bulbs' white mode isn't warm enough at night): [hour, hue 0-360,
+// saturation %, brightness %], linear in between. `daylight` in data/lights.json
+// replaces it. A bulb set by hand (brightness, colour, temperature) is MANUAL
+// until it's set to AUTO again.
+const DAYLIGHT = [
+  [0, 30, 100, 35], [5, 30, 100, 35], [6.5, 32, 85, 50], [8, 35, 50, 85], [10, 38, 20, 100],
+  [16, 38, 20, 100], [18, 35, 45, 90], [20, 32, 70, 70], [22, 31, 90, 50], [23, 30, 100, 40], [24, 30, 100, 35],
+];
+const AUTO_EVERY = 5 * 60 * 1000;
+const AUTO_FADE = 60; // each step, unnoticed
+const AUTO_ON_FADE = 1; // a light just switched on elsewhere
 
-export function daylightTemperature(date = new Date()) {
-  const h = date.getHours() + date.getMinutes() / 60;
-  const i = DAYLIGHT.findIndex(([hour]) => hour > h);
-  const [h0, t0] = DAYLIGHT[i - 1];
-  const [h1, t1] = DAYLIGHT[i];
-  return Math.round(t0 + ((t1 - t0) * (h - h0)) / (h1 - h0));
+/** The AUTO look at a time: { h: 0-360, s: 0-100, brightness: 1-100 }. */
+export function daylightLook(date = new Date(), curve = DAYLIGHT) {
+  const t = date.getHours() + date.getMinutes() / 60;
+  const i = Math.max(1, curve.findIndex(([hour]) => hour > t));
+  const [t0, ...a] = curve[i - 1];
+  const [t1, ...b] = curve[i] ?? curve[i - 1];
+  const f = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+  const [h, s, brightness] = a.map((x, k) => Math.round(x + (b[k] - x) * f));
+  return { h, s, brightness: Math.max(1, brightness) };
 }
 
 function python() {
@@ -116,14 +123,10 @@ export default class Lights extends EventEmitter {
     this.enabled = config.lights !== false;
     this.devices = new Map(); // id -> { id, key, ip, version, kind, dps, tuyaName }
     this.states = new Map(); // id -> { online, state }
-    this.config = {
-      devices: {}, rooms: DEFAULT_ROOMS, scenes: DEFAULT_SCENES, daylight: true,
-    };
-    // Lights given a colour or temperature by hand: they keep it until switched off.
-    this.manual = new Set();
+    this.config = { devices: {}, rooms: DEFAULT_ROOMS, scenes: DEFAULT_SCENES };
     this.switchedOn = new Map(); // id -> until when its "on" report is our own doing
     this.busy = new Map(); // id -> until when a fade sent to it still runs
-    this.daylightTimer = null;
+    this.autoTimer = null;
     this.worker = null;
     this.ready = false;
     this.stopped = false;
@@ -138,7 +141,7 @@ export default class Lights extends EventEmitter {
       devices: config?.devices ?? {},
       rooms: config?.rooms ?? DEFAULT_ROOMS,
       scenes: config?.scenes ?? DEFAULT_SCENES,
-      daylight: config?.daylight ?? true,
+      daylight: Array.isArray(config?.daylight) ? config.daylight : undefined, // a curve of our own
     };
     this.devices.clear();
     for (const dev of Array.isArray(tuya) ? tuya : tuya.devices ?? []) {
@@ -196,21 +199,31 @@ export default class Lights extends EventEmitter {
     }
     if (!this.devices.size) return this.log.info('lights: no devices (data/tuya/devices.json)');
     this.#spawn();
-    this.daylightTimer = setInterval(() => this.#daylight(), DAYLIGHT_EVERY);
-    this.daylightTimer.unref();
+    this.autoTimer = setInterval(() => this.#auto(), AUTO_EVERY);
+    this.autoTimer.unref();
   }
 
-  /** Brings every bulb that's on, and not set by hand, to the time of day's temperature. */
-  #daylight(ids = this.devices.keys(), fade = DAYLIGHT_FADE) {
-    if (!this.config.daylight || !this.ready) return;
-    const temp = daylightTemperature() * 10;
+  #isAuto(id) {
+    return this.devices.get(id)?.kind === 'bulb' && this.config.devices[id]?.mode !== 'manual';
+  }
+
+  #look() {
+    return daylightLook(new Date(), this.config.daylight ?? DAYLIGHT);
+  }
+
+  /** Brings every bulb in AUTO that's on to the time of day's look. */
+  #auto(ids = this.devices.keys(), fade = AUTO_FADE) {
+    if (!this.ready) return;
+    const { h, s, brightness } = this.#look();
     for (const id of ids) {
       const dev = this.devices.get(id);
       const { online, state = {} } = this.states.get(id) ?? {};
-      if (dev?.kind !== 'bulb' || !online || !state.on || this.manual.has(id)) continue;
+      if (!this.#isAuto(id) || !online || !state.on) continue;
       if ((this.busy.get(id) ?? 0) > Date.now()) continue; // a fade still runs: next time
-      if (state.mode === 'white' && Math.abs((state.temp ?? 0) - temp) < DAYLIGHT_SLACK * 10) continue;
-      const target = this.#target(dev, { temperature: temp / 10 });
+      const there = state.mode === 'colour' && Math.abs((state.h ?? 0) - h) < 2
+        && Math.abs((state.s ?? 0) - s * 10) < 20 && Math.abs((state.v ?? 0) - brightness * 10) < 20;
+      if (there) continue;
+      const target = this.#target(dev, { color: { h, s }, brightness });
       delete target.on; // never switches a light on
       this.busy.set(id, Date.now() + fade * 1000);
       this.#send({
@@ -239,7 +252,7 @@ export default class Lights extends EventEmitter {
 
   stop() {
     this.stopped = true;
-    clearInterval(this.daylightTimer);
+    clearInterval(this.autoTimer);
     this.worker?.kill();
   }
 
@@ -275,9 +288,8 @@ export default class Lights extends EventEmitter {
       if (before?.online !== msg.online) this.log.info(`lights: ${this.#name(msg.id)} ${msg.online ? 'online' : 'offline'}`);
       const wasOn = before?.online && before.state?.on;
       const isOn = msg.online && msg.state?.on;
-      if (!isOn) this.manual.delete(msg.id);
       // Just switched on in the app or at the wall: straight to the time of day.
-      else if (!wasOn && !((this.switchedOn.get(msg.id) ?? 0) > Date.now())) this.#daylight([msg.id], DAYLIGHT_ON_FADE);
+      if (isOn && !wasOn && !((this.switchedOn.get(msg.id) ?? 0) > Date.now())) this.#auto([msg.id], AUTO_ON_FADE);
       this.emit('change', this.view());
     }
     if (msg.event === 'ip' && this.devices.has(msg.id)) this.#rememberIp(msg.id, msg.ip);
@@ -311,6 +323,7 @@ export default class Lights extends EventEmitter {
       };
       if (dev.kind === 'bulb') {
         const colour = state.mode === 'colour';
+        out.auto = this.#isAuto(dev.id);
         out.mode = colour ? 'colour' : 'white';
         out.brightness = Math.round((colour ? state.v ?? 1000 : state.bright ?? 1000) / 10);
         out.temperature = Math.round((state.temp ?? 0) / 10);
@@ -324,35 +337,55 @@ export default class Lights extends EventEmitter {
       devices,
       rooms: this.config.rooms.map((r) => ({ ...r, devices: devices.filter((d) => d.room === r.id).map((d) => d.id) })),
       scenes: this.config.scenes.map(({ id, name }) => ({ id, name })),
-      daylight: { on: this.config.daylight, temperature: daylightTemperature() },
+      auto: this.#look(), // what AUTO looks like now
     };
   }
 
   /**
    * One device: { on, brightness (1-100), temperature (0-100, warm to cold),
-   * color ('#rrggbb' or { h, s }), fade (seconds) }, each optional. Setting a
-   * brightness, temperature or colour turns the light on. Plugs only take `on`.
+   * color ('#rrggbb' or { h, s }), auto, fade (seconds) }, each optional. Setting a
+   * brightness, temperature or colour turns the light on and makes it MANUAL;
+   * `auto: true` makes it AUTO again (it follows the time of day, §4). Plugs only take `on`.
    */
   setDevice(id, change) {
     const dev = this.devices.get(id);
     if (!dev) throw Object.assign(new Error('No such light'), { status: 404 });
-    const fade = change.fade === undefined ? 0 : Number(change.fade);
+    const fade = change.fade === undefined ? (change.auto ? 2 : 0) : Number(change.fade);
     if (!Number.isFinite(fade) || fade < 0 || fade > MAX_FADE) throw badRequest(`fade must be 0-${MAX_FADE} seconds`);
+    if (change.auto !== undefined && typeof change.auto !== 'boolean') throw badRequest('auto must be true or false');
     if (!this.ready) throw Object.assign(new Error('Lights are not running'), { status: 503 });
-    const byHand = dev.kind === 'bulb' && (change.temperature !== undefined || change.color !== undefined);
-    if (byHand) this.manual.add(id);
-    let target = this.#target(dev, change);
-    const wasOn = this.states.get(id)?.state?.on;
-    this.busy.set(id, Date.now() + fade * 1000);
-    if (dev.kind === 'bulb' && target.on && !wasOn) {
-      // Switched on from here: in the time of day's temperature from the start
-      // (a report reacting to it would cut a fade short).
-      this.switchedOn.set(id, Date.now() + (fade + 5) * 1000);
-      if (!byHand && this.config.daylight) target = this.#target(dev, { ...change, temperature: daylightTemperature() });
+    const byHand = change.brightness !== undefined || change.temperature !== undefined || change.color !== undefined;
+    if (dev.kind === 'bulb') {
+      if (change.auto !== undefined) this.#setMode(id, change.auto ? 'auto' : 'manual');
+      else if (byHand) this.#setMode(id, 'manual');
     }
+    const wasOn = this.states.get(id)?.state?.on;
+    let target = this.#target(dev, this.#isAuto(id) ? { on: change.on } : change);
+    if (this.#isAuto(id) && (target.on ?? wasOn)) {
+      // AUTO: the time of day's look, also when switched on from here (a report
+      // reacting to it would cut the fade short).
+      const { h, s, brightness } = this.#look();
+      target = this.#target(dev, { on: change.on, color: { h, s }, brightness });
+      if (change.on === undefined) delete target.on;
+    }
+    if (dev.kind === 'bulb' && target.on && !wasOn) this.switchedOn.set(id, Date.now() + (fade + 5) * 1000);
+    if (!Object.keys(target).length) return { ok: true, online: this.states.get(id)?.online ?? false };
+    this.busy.set(id, Date.now() + fade * 1000);
     this.#send({
       cmd: 'set', id, target, fade,
-    });    return { ok: true, online: this.states.get(id)?.online ?? false };
+    });
+    return { ok: true, online: this.states.get(id)?.online ?? false };
+  }
+
+  /** AUTO or MANUAL, kept in data/lights.json (only MANUAL is written down). */
+  #setMode(id, mode) {
+    const conf = this.config.devices[id];
+    if (!conf || (conf.mode === 'manual') === (mode === 'manual')) return;
+    if (mode === 'manual') conf.mode = 'manual';
+    else delete conf.mode;
+    this.log.info(`lights: ${this.#name(id)} ${mode === 'manual' ? 'MANUAL' : 'AUTO'}`);
+    this.#save();
+    this.emit('change', this.view());
   }
 
   #target(dev, { on, brightness, temperature, color }) {
@@ -412,19 +445,6 @@ export default class Lights extends EventEmitter {
     for (const [devId, change] of plan) this.setDevice(devId, { fade: scene.fade ?? 0, ...change });
     this.log.info(`lights: scene ${scene.name}`);
     return { ok: true, devices: plan.size };
-  }
-
-  /** Lights following the time of day: on or off (stored in data/lights.json). */
-  setDaylight(on) {
-    if (typeof on !== 'boolean') throw badRequest('on must be true or false');
-    this.config.daylight = on;
-    this.#save();
-    if (on) {
-      this.manual.clear(); // switching it on means: all of them, now
-      this.#daylight(this.devices.keys(), 5);
-    }
-    this.emit('change', this.view());
-    return { ok: true, daylight: on };
   }
 
   /** A device's name and room. */
