@@ -111,6 +111,37 @@ export function createLights({ api, getTr }) {
     );
   }
 
+  /** The wake-up light: the alarm the phone sent, or set here. */
+  function wake() {
+    const tr = getTr();
+    const w = view.wake;
+    const input = el('input', {
+      type: 'time', class: 'value-input', value: w ? new Date(w.at).toTimeString().slice(0, 5) : '', 'aria-label': tr('lightsWake'),
+    });
+    input.addEventListener('change', () => {
+      if (input.value) send('/api/wake', { time: input.value });
+    });
+    const room = w && view.rooms.find((r) => r.id === w.room)?.name;
+    const sub = !w ? tr('lightsWakeNone')
+      : tr(w.active ? 'lightsWakeActive' : 'lightsWakeSet', { time: time(w.at), room: room ?? '' });
+    return el(
+      'section',
+      { class: 'group' },
+      el('div', { class: 'list' }, el(
+        'div',
+        { class: 'l-device' },
+        el(
+          'div',
+          { class: 'l-head' },
+          el('div', { class: 'l-text' }, el('span', {}, tr('lightsWake')), el('span', {}, sub)),
+          input,
+          w ? el('button', { type: 'button', class: 'text-btn', onclick: () => send('/api/wake', { time: null }) }, tr('lightsWakeClear')) : null,
+        ),
+      )),
+      el('p', { class: 'hint' }, tr('lightsWakeHint')),
+    );
+  }
+
   function render() {
     const root = document.getElementById('l-body');
     if (!root || !view || dragging) return;
@@ -128,11 +159,12 @@ export function createLights({ api, getTr }) {
       el('h2', { class: 'section-label' }, g.name),
       el('div', { class: 'list' }, ...g.devices.map((d) => (d.kind === 'bulb' ? bulb(d) : plug(d)))),
     ));
-    root.replaceChildren(
+    root.replaceChildren(...[
       view.devices.length ? scenes : el('p', { class: 'hint' }, tr('lightsNone')),
       ...sections,
+      view.devices.length ? wake() : null,
       el('p', { class: 'hint' }, tr('lightsAutoHint')),
-    );
+    ].filter(Boolean));
   }
 
   return {

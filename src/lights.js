@@ -42,6 +42,58 @@ const AUTO_FADE = 60; // each step, unnoticed
 const AUTO_ON_FADE = 1; // a light just switched on elsewhere
 const SCHEDULE_EVERY = 60 * 1000;
 
+// The wake-up light (§4) is part of AUTO: for the bulbs in the wake room, the
+// AUTO look in the half hour before the alarm rises from the first look to the
+// last (brightness on the eye's curve, as the worker's fades), holds that for
+// half an hour after it, then AUTO's day curve takes over again.
+const WAKE_LEAD = 30 * 60 * 1000;
+const WAKE_HOLD = 30 * 60 * 1000;
+const WAKE_FROM = { h: 30, s: 100, brightness: 1 };
+const WAKE_TO = { h: 38, s: 20, brightness: 100 };
+const WAKE_ROOM = 'zimmer';
+const WAKE_EVERY = 20 * 1000;
+
+/**
+ * The next alarm from what the phone sends: '07:30' or '7:30 AM' (the next time
+ * it's that time), '14.12.2026, 07:30' or an ISO time (that moment). Null if none
+ * or past.
+ */
+export function nextAlarm(value, now = new Date()) {
+  if (typeof value !== 'string') return null;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const t = new Date(value);
+    return Number.isNaN(t.getTime()) || t <= now ? null : t;
+  }
+  // With a date ('14.12.2026, 07:30', as a German iPhone formats one): that moment;
+  // already past, it's no alarm (a shortcut sending the current time by mistake).
+  const d = value.match(/(\d{1,2})\.(\d{1,2})\.(\d{4}),?\s*(\d{1,2}):(\d{2})/);
+  if (d) {
+    const t = new Date(Number(d[3]), Number(d[2]) - 1, Number(d[1]), Number(d[4]), Number(d[5]));
+    return Number.isNaN(t.getTime()) || t <= now ? null : t;
+  }
+  const m = value.match(/(\d{1,2}):(\d{2})\s*([ap])\.?\s*m\.?/i) ?? value.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (m[3]) hour = (hour % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0);
+  if (hour > 23 || minute > 59) return null;
+  const t = new Date(now);
+  t.setHours(hour, minute, 0, 0);
+  if (t <= now) t.setDate(t.getDate() + 1);
+  return t;
+}
+
+/** The wake-up look at `now` for an alarm at `at` (ms), or null outside its hour. */
+export function wakeLook(now, at) {
+  if (now < at - WAKE_LEAD || now >= at + WAKE_HOLD) return null;
+  if (now >= at) return { ...WAKE_TO };
+  const p = (now - (at - WAKE_LEAD)) / WAKE_LEAD;
+  const lerp = (a, b) => a + (b - a) * p;
+  const eye = (b) => ((b - 1) / 99) ** (1 / 2.2);
+  const brightness = 1 + 99 * lerp(eye(WAKE_FROM.brightness), eye(WAKE_TO.brightness)) ** 2.2;
+  return { h: Math.round(lerp(WAKE_FROM.h, WAKE_TO.h)), s: Math.round(lerp(WAKE_FROM.s, WAKE_TO.s)), brightness: Math.round(brightness) };
+}
+
 /** The AUTO look at a time: { h: 0-360, s: 0-100, brightness: 1-100 }. */
 export function daylightLook(date = new Date(), curve = DAYLIGHT) {
   const t = date.getHours() + date.getMinutes() / 60;
@@ -132,6 +184,7 @@ export default class Lights extends EventEmitter {
     this.autoTimer = null;
     this.getPlace = getPlace;
     this.scheduled = new Map(); // id -> what its schedule last wanted (on or off)
+    this.wakeStarted = { at: null, ids: new Set() }; // bulbs whose wake-up fade was sent
     this.worker = null;
     this.ready = false;
     this.stopped = false;
@@ -147,6 +200,7 @@ export default class Lights extends EventEmitter {
       rooms: config?.rooms ?? DEFAULT_ROOMS,
       scenes: config?.scenes ?? DEFAULT_SCENES,
       daylight: Array.isArray(config?.daylight) ? config.daylight : undefined, // a curve of our own
+      wake: config?.wake ?? undefined, // { at: ISO time, room }
     };
     this.devices.clear();
     for (const dev of Array.isArray(tuya) ? tuya : tuya.devices ?? []) {
@@ -208,6 +262,8 @@ export default class Lights extends EventEmitter {
     this.autoTimer.unref();
     this.scheduleTimer = setInterval(() => this.#schedule(), SCHEDULE_EVERY);
     this.scheduleTimer.unref();
+    this.wakeTimer = setInterval(() => this.#wake(), WAKE_EVERY);
+    this.wakeTimer.unref();
   }
 
   /** Today's sunrise and sunset at the weather place, as ISO times; null without a place. */
@@ -241,16 +297,96 @@ export default class Lights extends EventEmitter {
     return this.devices.get(id)?.kind === 'bulb' && this.config.devices[id]?.mode !== 'manual';
   }
 
-  #look() {
+  /** The AUTO look now, for a bulb (its wake-up light, if it's on) or in general. */
+  #look(id) {
+    const wake = this.config.wake;
+    if (id && wake && this.config.devices[id]?.room === wake.room) {
+      const look = wakeLook(Date.now(), Date.parse(wake.at));
+      if (look) return look;
+    }
     return daylightLook(new Date(), this.config.daylight ?? DAYLIGHT);
+  }
+
+  /**
+   * The wake-up light: from half an hour before the alarm, each bulb in the wake
+   * room (back in AUTO: a new day) is switched on at the first look and gets one
+   * long fade to the last, ending at the alarm. Bulbs that come online later
+   * join in where the curve is then. Switched off meanwhile, a bulb stays off.
+   */
+  #wake() {
+    const wake = this.config.wake;
+    if (!wake || !this.ready) return;
+    const at = Date.parse(wake.at);
+    const now = Date.now();
+    if (now >= at + WAKE_HOLD) {
+      delete this.config.wake;
+      this.#save();
+      this.emit('change', this.view());
+      return;
+    }
+    if (now < at - WAKE_LEAD || now >= at) return;
+    if (this.wakeStarted.at !== wake.at) this.wakeStarted = { at: wake.at, ids: new Set() };
+    for (const id of this.#roomDevices(wake.room) ?? []) {
+      const dev = this.devices.get(id);
+      if (dev.kind !== 'bulb' || this.wakeStarted.ids.has(id) || !this.states.get(id)?.online) continue;
+      this.wakeStarted.ids.add(id);
+      if (this.config.devices[id]?.mode === 'manual') this.#setMode(id, 'auto');
+      this.log.info(`lights: wake-up light, ${this.#name(id)} until ${new Date(at).toLocaleTimeString()}`);
+      const from = this.#look(id);
+      this.switchedOn.set(id, at + 5000);
+      this.busy.set(id, at);
+      if (!this.states.get(id)?.state?.on) {
+        this.#send({
+          cmd: 'set', id, target: this.#target(dev, { on: true, color: from, brightness: from.brightness }), fade: 0,
+        });
+      }
+      const target = this.#target(dev, { on: true, color: WAKE_TO, brightness: WAKE_TO.brightness });
+      this.#send({
+        cmd: 'set', id, target, fade: Math.min(MAX_FADE, Math.max(1, (at - now) / 1000)),
+      });
+    }
+  }
+
+  /**
+   * The alarm for the wake-up light, from the phone's evening shortcut:
+   * { time: '07:30' } (or several, one per line) or { times: [...] } (the next one
+   * counts; null or [] clears it), and optionally { room }.
+   */
+  setWake({ time, times, room = this.config.wake?.room ?? WAKE_ROOM } = {}) {
+    if (!this.config.rooms.some((r) => r.id === room)) throw badRequest('No such room');
+    if (time === undefined && times === undefined) throw badRequest("Send { time: '07:30' }, or { time: null } to clear");
+    // Only null (or []) clears: an empty time is a shortcut whose variable came out empty.
+    let list = times !== undefined ? times : time === null ? [] : [time];
+    // Several times in one text (one per line, as a shortcut joins a list): each counts.
+    if (typeof time === 'string' && !/^\d{4}-\d{2}-\d{2}T/.test(time)) {
+      const found = time.match(/\d{1,2}:\d{2}(\s*[ap]\.?\s*m\.?)?/gi);
+      if (found?.length > 1) list = found;
+    }
+    if (!Array.isArray(list) || list.length > 50) throw badRequest('times must be a list of times');
+    const next = list.map((t) => nextAlarm(t)).filter(Boolean).sort((a, b) => a - b)[0];
+    if (list.length && !next) throw badRequest("No time understood, or it's past: send e.g. '07:30'");
+    if (next) this.config.wake = { at: next.toISOString(), room };
+    else delete this.config.wake;
+    this.log.info(next ? `lights: wake-up light set for ${next.toLocaleString()}` : 'lights: wake-up light cleared');
+    this.#save();
+    this.#wake(); // an alarm less than half an hour away starts now
+    this.emit('change', this.view());
+    return { ok: true, wake: this.#wakeView() };
+  }
+
+  #wakeView() {
+    const wake = this.config.wake;
+    if (!wake) return null;
+    const at = Date.parse(wake.at);
+    return { at: wake.at, room: wake.room, active: Date.now() >= at - WAKE_LEAD };
   }
 
   /** Brings every bulb in AUTO that's on to the time of day's look. */
   #auto(ids = this.devices.keys(), fade = AUTO_FADE) {
     if (!this.ready) return;
-    const { h, s, brightness } = this.#look();
     for (const id of ids) {
       const dev = this.devices.get(id);
+      const { h, s, brightness } = this.#look(id);
       const { online, state = {} } = this.states.get(id) ?? {};
       if (!this.#isAuto(id) || !online || !state.on) continue;
       if ((this.busy.get(id) ?? 0) > Date.now()) continue; // a fade still runs: next time
@@ -288,6 +424,7 @@ export default class Lights extends EventEmitter {
     this.stopped = true;
     clearInterval(this.autoTimer);
     clearInterval(this.scheduleTimer);
+    clearInterval(this.wakeTimer);
     this.worker?.kill();
   }
 
@@ -376,6 +513,7 @@ export default class Lights extends EventEmitter {
       scenes: this.config.scenes.map(({ id, name }) => ({ id, name })),
       auto: this.#look(), // what AUTO looks like now
       sun: this.#sun(),
+      wake: this.#wakeView(),
     };
   }
 
@@ -402,7 +540,7 @@ export default class Lights extends EventEmitter {
     if (this.#isAuto(id) && (target.on ?? wasOn)) {
       // AUTO: the time of day's look, also when switched on from here (a report
       // reacting to it would cut the fade short).
-      const { h, s, brightness } = this.#look();
+      const { h, s, brightness } = this.#look(id);
       target = this.#target(dev, { on: change.on, color: { h, s }, brightness });
       if (change.on === undefined) delete target.on;
     }

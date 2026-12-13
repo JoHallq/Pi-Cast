@@ -123,6 +123,14 @@ export default function createWebServer({
   app.post('/api/lights/room/:room', action((body, req) => lights.setRoom(req.params.room, body)));
   app.post('/api/lights/all', action((body) => lights.setRoom('*', body)));
   app.post('/api/lights/reload', action(() => lights.reload()));
+  // The wake-up light, from the phone's evening shortcut: { time: '07:30' } or
+  // { times: [...] } (the next one counts); { time: null } clears it.
+  app.get('/api/wake', (req, res) => res.json({ wake: lights.view().wake }));
+  app.post('/api/wake', action((body, req) => {
+    // What the shortcut sent, as it came: its alarm fields vary with iOS.
+    log.info(`wake: ${req.get('content-type') ?? '-'} ${JSON.stringify(body).slice(0, 500)}`);
+    return lights.setWake(body);
+  }));
   app.post('/api/scene/:id', action((body, req) => lights.scene(req.params.id)));
 
   // Icons follow the current accent.
