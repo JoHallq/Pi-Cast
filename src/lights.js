@@ -146,7 +146,7 @@ function describe(dev) {
       kind: 'bulb',
       dps: {
         switch: dp('switch_led'), mode: dp('work_mode'), bright: dp('bright_value_v2'), temp: dp('temp_value_v2'),
-        colour: dp('colour_data_v2'), control: dp('control_data'),
+        colour: dp('colour_data_v2'), control: dp('control_data'), dnd: dp('do_not_disturb'),
       },
     };
   }

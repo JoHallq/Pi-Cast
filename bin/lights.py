@@ -8,7 +8,7 @@ the way they do here.
 One JSON message per line on stdin:
   {"cmd": "devices", "devices": [{"id", "key", "ip", "version", "kind": "bulb"|"plug", "dps": {...}}]}
       The devices to hold (replaces the list). `dps` maps names to datapoints:
-      bulb: switch, mode, bright, temp, colour, control; plug: switch, power,
+      bulb: switch, mode, bright, temp, colour, control, dnd; plug: switch, power,
       current, voltage, energy (and "scales": {name: decimals}).
   {"cmd": "set", "id", "target": {...}, "fade": seconds}
       Bulb target, any of: on, mode ("white"|"colour"), bright (10-1000),
@@ -49,8 +49,9 @@ SETTLE = 1.0
 CURVE = 2.2           # brightness steps follow the eye: fine when dim
 MIN = 10              # the bulbs' lowest brightness (1 %)
 CONNECT_TIMEOUT = 3
-HEARTBEAT = 10        # keeps the connection open
-SILENT_LIMIT = 30     # no answer for this long: check, else reconnect
+HEARTBEAT = 5         # keeps the connection open, and notices a bulb that lost power
+                      # at the wall switch within seconds (its connection is gone)
+SILENT_LIMIT = 15     # no answer for this long: check, else reconnect
 PLUG_POLL = 30        # plugs report power only when asked
 ECHO_IGNORE = 1.5     # a device's reports trail our commands by one (§2.1)
 DISCOVER_AFTER = 60   # offline this long: look for it at a new address
@@ -118,6 +119,12 @@ class Device(threading.Thread):
         self.online = True
         self.take(data['dps'], force=True)
         self.report()
+        # "Do not disturb" keeps a bulb off when its power comes back; off, the wall
+        # switch (off and on) turns it on even after pi-cast turned it off (§5).
+        dnd = self.dps.get('dnd')
+        if self.kind == 'bulb' and dnd and data['dps'].get(dnd) is True:
+            self.send({dnd: False})
+            log.info('%s: do not disturb switched off', self.id)
         log.info('%s connected at %s', self.id, self.conf['ip'])
         return True
 

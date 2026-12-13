@@ -74,7 +74,7 @@ Running costs, at ~0.35 €/kWh with six 8 W bulbs: all at full brightness 14 h 
 
 A smart bulb only works while it has power, so the wall switch has to stay on.
 
-1. **Off and on again as the fallback** (free): with the bulbs' power-on behaviour set to "on", flipping the switch off and on turns the light on even when it was turned off from the Pi, and works without the Pi or the Wi-Fi.
+1. **Off and on again as the fallback** (free): with the bulbs' power-on behaviour set to "on", flipping the switch off and on turns the light on even when it was turned off from the Pi, and works without the Pi or the Wi-Fi. **Works (tested 2026-12-13):** the LSC bulbs came with DP 34 `do_not_disturb` on, which keeps a bulb off when its power returns; with it off, off-and-on at the wall turns the bulb on at once in its last look. `bin/lights.py` switches it off on every connection. A heartbeat every 5 s notices the lost connection, so the Pi sees the bulb back within seconds and AUTO adjusts it. The price: after a real power cut every bulb comes on.
 2. **A wireless button over a covered switch:** good buttons are mostly Zigbee (needs a USB stick and software on the Pi); battery Wi-Fi buttons from Tuya are usually cloud-only.
 3. **A Shelly behind the switch** (e.g. Shelly 1 Mini in detached mode): the switch only tells pi-cast "toggle", and the lamp keeps its power. Cleanest, but it needs a neutral wire in the switch box and an electrician (230 V).
 
