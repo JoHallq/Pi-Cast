@@ -9,7 +9,7 @@ const ICON_SIZES = [180, 192, 512];
 
 /** Web app + JSON API. Live state goes out over SSE at /api/events. */
 export default function createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, lightsView, findPlace, getStatus, getTheme, log,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -117,7 +117,7 @@ export default function createWebServer({
   // Smart lights (docs/SMART-HOME.md). Live changes arrive over SSE ('lights').
   // Body for a device or room: { on, brightness, temperature, color, auto, fade }, each optional.
   // A brightness, temperature or colour makes a bulb MANUAL, { auto: true } AUTO again.
-  app.get('/api/lights', (req, res) => res.json(lights.view()));
+  app.get('/api/lights', (req, res) => res.json(lightsView()));
   app.post('/api/lights/device/:id', action((body, req) => lights.setDevice(req.params.id, body)));
   app.put('/api/lights/device/:id', action((body, req) => lights.configure(req.params.id, body)));
   app.post('/api/lights/room/:room', action((body, req) => lights.setRoom(req.params.room, body)));
@@ -132,6 +132,12 @@ export default function createWebServer({
     return lights.setWake(body);
   }));
   app.post('/api/scene/:id', action((body, req) => lights.scene(req.params.id)));
+  // Apple Home (src/homekit.js): pairing state and setup code; reset forgets every pairing.
+  app.get('/api/homekit', (req, res) => res.json(homekit?.view() ?? { running: false }));
+  app.post('/api/homekit/reset', action(() => {
+    if (!homekit) throw Object.assign(new Error('HomeKit is switched off in config.json'), { status: 409 });
+    return homekit.reset();
+  }));
 
   // Icons follow the current accent.
   const sendIcon = (size) => async (req, res) => {

@@ -142,6 +142,35 @@ export function createLights({ api, getTr }) {
     );
   }
 
+  /** Apple Home: the setup code and its QR code until paired, then a reset. */
+  function homekit() {
+    const tr = getTr();
+    const hk = view.homekit;
+    if (!hk?.running) return null;
+    const reset = () => {
+      if (window.confirm(tr('homekitResetConfirm'))) api('POST', '/api/homekit/reset').catch(() => {});
+    };
+    const qr = !hk.paired && hk.qr ? el('div', { class: 'l-qr', 'aria-label': tr('homekitQr') }) : null;
+    if (qr) qr.innerHTML = hk.qr; // our own SVG, from src/homekit.js
+    return el(
+      'section',
+      { class: 'group' },
+      el('h2', { class: 'section-label' }, 'Apple Home'),
+      el('div', { class: 'list' }, el(
+        'div',
+        { class: 'l-device' },
+        el(
+          'div',
+          { class: 'l-head' },
+          el('div', { class: 'l-text' }, el('span', {}, tr(hk.paired ? 'homekitPaired' : 'homekitUnpaired')), el('span', {}, hk.paired ? tr('homekitPairedSub') : hk.code)),
+          el('button', { type: 'button', class: 'text-btn', onclick: reset }, tr('homekitReset')),
+        ),
+        qr,
+      )),
+      el('p', { class: 'hint' }, tr(hk.paired ? 'homekitHintPaired' : 'homekitHint')),
+    );
+  }
+
   function render() {
     const root = document.getElementById('l-body');
     if (!root || !view || dragging) return;
@@ -164,6 +193,7 @@ export function createLights({ api, getTr }) {
       ...sections,
       view.devices.length ? wake() : null,
       el('p', { class: 'hint' }, tr('lightsAutoHint')),
+      homekit(),
     ].filter(Boolean));
   }
 

@@ -17,6 +17,7 @@ import YoutubeLive from './youtubeLive.js';
 import YtComments from './ytComments.js';
 import Radio from './radio.js';
 import Lights from './lights.js';
+import HomeKit from './homekit.js';
 import Playback from './playback.js';
 import Cast from './cast.js';
 import Settings, { streamlinkQuality } from './settings.js';
@@ -60,6 +61,9 @@ const reels = new Reels({
 });
 const party = new Party({ log });
 const lights = new Lights({ config, log, getPlace: () => settings.get().weatherPlace });
+// Apple Home (docs/SMART-HOME.md §8.3): `"homekit": false` in config.json switches it off.
+const homekit = config.homekit === false ? null : new HomeKit({ lights, log });
+const lightsView = () => ({ ...lights.view(), homekit: homekit?.view() ?? { running: false } });
 
 function lanAddress() {
   const all = Object.values(os.networkInterfaces()).flat()
@@ -88,16 +92,17 @@ function pushStatus() {
 }
 events.setSnapshot((player) => ({
   status: getStatus(), settings: settings.get(), recent: recent.list(), instagram: instagram.state, party: party.viewFor(player),
-  lights: lights.view(),
+  lights: lightsView(),
 }));
 // A fade or a scene changes several lights at once.
 let lightsTimer = null;
 lights.on('change', () => {
   lightsTimer ??= setTimeout(() => {
     lightsTimer = null;
-    events.send('lights', lights.view());
+    events.send('lights', lightsView());
   }, 100);
 });
+homekit?.on('change', () => events.send('lights', lightsView()));
 // Each phone gets its own view of the game night (who they are).
 let partyTimer = null;
 party.on('change', () => {
@@ -376,13 +381,14 @@ function startWorkers() {
   instagram.start();
   streamlink.start();
   lights.start();
+  homekit?.start();
 }
 playback.once('backdrop', startWorkers);
 setTimeout(startWorkers, 30000).unref();
 await cast.start(settings.get().deviceName);
 
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, lightsView, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);
@@ -394,6 +400,7 @@ async function shutdown() {
   ytdl.stop();
   instagram.stop();
   lights.stop();
+  await homekit?.stop().catch(() => {});
   await streamlink.close();
   streamlink.stop();
   await cast.stop();

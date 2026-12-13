@@ -431,3 +431,5 @@ input[type="range"] { flex-grow: 1; accent-color: var(--accent); height: 28px; }
 }
 .l-mode button[aria-pressed="true"] { background: var(--accent); color: #0A0C10; }
 .l-schedule { border-top: 1px dashed var(--line); }
+.l-qr { width: 168px; margin: 4px auto 14px; padding: 12px; border-radius: 12px; background: #fff; color: #000; }
+.l-qr svg { display: block; width: 100%; height: auto; }

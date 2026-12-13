@@ -126,14 +126,19 @@ Both iPhones need the automations; they can be shared as iCloud links.
 
 ### 8.3 Apple Home (HomeKit)
 
-Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit bridge**, with the library HAP-NodeJS (Node, fits pi-cast's stack; it's what Homebridge is built on). No Homebridge install: pi-cast itself is the bridge.
+Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit bridge**, with the library HAP-NodeJS (`@homebridge/hap-nodejs` 2.x, what Homebridge is built on). No Homebridge install: pi-cast itself is the bridge. **Built (2026-12-13)** in `src/homekit.js`; `"homekit": false` in `config.json` switches it off.
 
-- **Accessories:** each bulb as a lightbulb (on, brightness, colour, colour temperature), the plug as an outlet. Later: the presence as occupancy sensors, the thermometers as temperature and humidity sensors.
-- **What that gives:** the Home app, Control Center and Siri natively ("Hey Siri, Wohnzimmer aus"), scenes and rooms in the Home app, Home actions in Shortcuts (NFC, §8.2).
-- **Maybe pi-cast itself as a TV accessory** (HomeKit's television service, with inputs such as YouTube, radio stations, game night): Homebridge TV plugins show up in the iPhone's remote in Control Center. Check whether that works without an Apple TV.
-- **Pairing:** the setup code as a QR code on the TV (the lights screen or the settings panel) and in the web app; scanned with the Home app. Pairings are stored in `data/`. HomeKit is found over mDNS (Bonjour) on the LAN.
-- **The flatmate:** invited to the Home in the Home app.
-- **A home hub** (HomePod or Apple TV): without one, control works only at home on the Wi-Fi, and Apple Home automations ("when the last person leaves", times, sensors) and remote access are missing, so presence and rules stay in pi-cast (§3, §4). With a hub, Apple Home could take over presence (location-based, for both people). Whether a hub is needed for inviting the flatmate and for adaptive lighting: check. **The flat has no HomePod or Apple TV (2026-12-08)**, so pi-cast is the hub: rules and presence stay in pi-cast, and remote access would go through the Fritzbox's VPN (WireGuard), with which an iPhone away from home is on the home network.
+- **What's in it:** each bulb as a lightbulb (on, brightness, hue/saturation, colour temperature 140–500 mired = our 100–0), the plug as an outlet (in use above 0.5 W), one switch **"<Raum> Automatik"** per room with bulbs (on while all its bulbs are AUTO; switching it on sets them to AUTO, off to MANUAL), and every pi-cast scene as a switch that runs it and flips back off after a second ("Hey Siri, schalte Kino ein").
+- **AUTO and MANUAL as in the web app:** on and off from Home or Siri keep a bulb in AUTO (it comes on in the time of day's look); brightness, colour or temperature make it MANUAL. Home sends hue, saturation, brightness and on as separate writes of one request; they're gathered for 40 ms and sent as one change. A light that's offline answers "Keine Antwort".
+- **Names:** "<Raum> <Lampe>" ("Wohnzimmer Deckenlampe"), since several lamps share a name; once a lamp is put in its room in the Home app, the app drops the room from the tile. HomeKit can't set rooms itself: assign them once after pairing. Names changed later in pi-cast don't reach Home (Home keeps its own). A device paired again in the Tuya app gets a new id, so it shows up in Home as a new accessory.
+- **Pairing:** the web app's lights view (`#lights`) shows the setup code and its QR code under "Apple Home" until paired; Home app → + → Add Accessory. `GET /api/homekit`; `POST /api/homekit/reset` (also the "Zurücksetzen" button) forgets every pairing and makes a new id and code. Identity (`identity.json`: HomeKit id, setup code, setup id) and pairings live in `data/homekit/`.
+- **Network:** HAP on TCP **51826**; advertised over **Avahi** (D-Bus), which already answers mDNS on the Pi for AirPlay; HAP-NodeJS's own mDNS stack (ciao) next to it would fight it on port 5353 (it falls back to ciao where there's no Avahi, as on Windows). Seen on the LAN as `pi-cast` on `picast.local:51826` (checked 2026-12-13 with a bonjour browse on the Pi).
+- **Not done, on purpose:**
+  - **Adaptive Lighting** (HomeKit's own daylight curve): needs a home hub, and would fight pi-cast's AUTO.
+  - **Matter** instead of HAP: Apple Home needs a home hub for any Matter device.
+  - **pi-cast as a TV accessory** (HomeKit's television service: power, inputs, the Control Center remote with its arrow keys mapped to `/api/tv/key`, volume with the iPhone's buttons): possible later. HomeKit allows one TV per bridge and Homebridge publishes them as a separate accessory, so it would be a second pairing code.
+  - Presence and the thermometers as sensors: once those exist in pi-cast.
+- **A home hub** (HomePod or Apple TV): **the flat has none (2026-12-08)**. Without one: control only at home on the Wi-Fi (or through the Fritzbox's WireGuard VPN), no Apple Home automations, no Adaptive Lighting, and **inviting the flatmate only works while at home, or not at all**: Apple's support note (support.apple.com/126270) says a home on the new Home architecture needs a hub to share control, and a home without the new architecture can share only while you're home, with the guest controlling only on the home Wi-Fi. If that fails, the flatmate uses the web app, Shortcuts and NFC. Rules and presence stay in pi-cast either way.
 - pi-cast stays the brain: rules, playback reactions and the TV screen work without Apple Home; HomeKit is one more way to control the same lights.
 
 ## 9. In pi-cast (sketch, not designed yet)
@@ -144,7 +149,7 @@ Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit br
 - Settings: devices (id, key, IP, room; in `data/`), phones, wake-up times, "lights react to playback".
 - Web app: a lights section (rooms, on/off, brightness, white/colour), presence, wake-up light. **Show rendered designs first**, as for every visual change.
 - TV: the lights screen on ▶ (§8.1), a new scene in `scripts/tv-scenes.js`, `check-osd.js`.
-- `src/homekit.js`: the HomeKit bridge (HAP-NodeJS), mapping pi-cast's lights to accessories and back (§8.3).
+- `src/homekit.js`: the HomeKit bridge (HAP-NodeJS), mapping pi-cast's lights to accessories and back (§8.3). **Built.**
 - Siri and NFC: Shortcuts calling `/api/lights/...` and `/api/scene/<name>`, or Home actions once HomeKit is there.
 
 ## 10. Open points
@@ -153,4 +158,4 @@ Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit br
 - The bulb's power-on behaviour after the wall switch (§2.1, §5).
 - A Fritzbox user for TR-064 presence, or ping only.
 - Whether the flatmate wants their phone counted (it's needed for "away").
-- Whether HomeKit lets the flatmate in without a home hub (§8.3); else they use the web app, Siri Shortcuts and NFC.
+- Whether the Home app lets the flatmate in without a home hub (§8.3: Apple says only for homes not on the new architecture, and only while at home); else they use the web app, Siri Shortcuts and NFC.
