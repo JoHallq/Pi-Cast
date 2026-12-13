@@ -16,6 +16,7 @@ import TwitchLive from './twitchLive.js';
 import YoutubeLive from './youtubeLive.js';
 import YtComments from './ytComments.js';
 import Radio from './radio.js';
+import Lights from './lights.js';
 import Playback from './playback.js';
 import Cast from './cast.js';
 import Settings, { streamlinkQuality } from './settings.js';
@@ -58,6 +59,7 @@ const reels = new Reels({
   instagram, playback, controls, log,
 });
 const party = new Party({ log });
+const lights = new Lights({ config, log });
 
 function lanAddress() {
   const all = Object.values(os.networkInterfaces()).flat()
@@ -86,7 +88,16 @@ function pushStatus() {
 }
 events.setSnapshot((player) => ({
   status: getStatus(), settings: settings.get(), recent: recent.list(), instagram: instagram.state, party: party.viewFor(player),
+  lights: lights.view(),
 }));
+// A fade or a scene changes several lights at once.
+let lightsTimer = null;
+lights.on('change', () => {
+  lightsTimer ??= setTimeout(() => {
+    lightsTimer = null;
+    events.send('lights', lights.view());
+  }, 100);
+});
 // Each phone gets its own view of the game night (who they are).
 let partyTimer = null;
 party.on('change', () => {
@@ -364,13 +375,14 @@ function startWorkers() {
   ytdl.start();
   instagram.start();
   streamlink.start();
+  lights.start();
 }
 playback.once('backdrop', startWorkers);
 setTimeout(startWorkers, 30000).unref();
 await cast.start(settings.get().deviceName);
 
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);
@@ -381,6 +393,7 @@ async function shutdown() {
   cec.stop();
   ytdl.stop();
   instagram.stop();
+  lights.stop();
   await streamlink.close();
   streamlink.stop();
   await cast.stop();

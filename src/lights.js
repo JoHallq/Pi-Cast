@@ -1,0 +1,455 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import readline from 'node:readline';
+import { ROOT, DATA_DIR } from './config.js';
+
+const WORKER = path.join(ROOT, 'bin', 'lights.py');
+// Written by tinytuya's wizard (docs/SMART-HOME.md §2.1): ids, keys, IPs, datapoints.
+const TUYA_FILE = path.join(DATA_DIR, 'tuya', 'devices.json');
+// Ours: names, rooms, scenes.
+const CONFIG_FILE = path.join(DATA_DIR, 'lights.json');
+
+const DEFAULT_ROOMS = [
+  { id: 'wohnzimmer', name: 'Wohnzimmer' },
+  { id: 'kueche', name: 'Küche' },
+  { id: 'zimmer', name: 'Mein Zimmer' },
+  { id: 'flur', name: 'Flur' },
+];
+// `set`: room id (or "*" for every light) -> what to do; `fade` in seconds.
+const DEFAULT_SCENES = [
+  { id: 'alles-an', name: 'Alles an', fade: 1, set: { '*': { on: true, brightness: 80 } } },
+  { id: 'alles-aus', name: 'Alles aus', fade: 2, set: { '*': { on: false } } },
+  { id: 'kino', name: 'Kino', fade: 3, set: { wohnzimmer: { on: true, brightness: 8, temperature: 0 }, kueche: { on: false }, flur: { on: false } } },
+  { id: 'gute-nacht', name: 'Gute Nacht', fade: 5, set: { '*': { on: false } } },
+];
+
+const MAX_FADE = 3600; // the wake-up light fades for half an hour
+
+// Daylight (docs/SMART-HOME.md §4): bulbs that are on follow the time of day in
+// colour temperature (0 warm .. 100 cold); their brightness stays. [hour, temperature],
+// linear in between.
+const DAYLIGHT = [[0, 0], [5, 0], [7, 40], [10, 70], [16, 70], [19, 35], [21.5, 10], [23, 0], [24, 0]];
+const DAYLIGHT_EVERY = 5 * 60 * 1000;
+const DAYLIGHT_FADE = 60; // each step, unnoticed
+const DAYLIGHT_ON_FADE = 1; // a light just switched on
+const DAYLIGHT_SLACK = 2; // closer than this: leave it
+
+export function daylightTemperature(date = new Date()) {
+  const h = date.getHours() + date.getMinutes() / 60;
+  const i = DAYLIGHT.findIndex(([hour]) => hour > h);
+  const [h0, t0] = DAYLIGHT[i - 1];
+  const [h1, t1] = DAYLIGHT[i];
+  return Math.round(t0 + ((t1 - t0) * (h - h0)) / (h1 - h0));
+}
+
+function python() {
+  const venv = process.platform === 'win32'
+    ? path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+    : path.join(ROOT, '.venv', 'bin', 'python');
+  if (fs.existsSync(venv)) return venv;
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+const readJson = (file, fallback) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`${path.basename(file)}: ${e.message}`);
+    return fallback;
+  }
+};
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
+
+/** '#rrggbb' -> { h: 0-360, s: 0-100 } (the brightness is set separately). */
+function hexToHs(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((x) => x / 255);
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: Math.round((h * 60 + 360) % 360), s: max ? Math.round((d / max) * 100) : 0 };
+}
+
+/** The datapoints the worker needs, from the wizard's mapping; null for devices we don't drive. */
+function describe(dev) {
+  const byCode = {};
+  for (const [dp, m] of Object.entries(dev.mapping ?? {})) byCode[m.code] = { dp, values: m.values ?? {} };
+  const dp = (code) => byCode[code]?.dp;
+  if (byCode.switch_led && byCode.bright_value_v2) {
+    return {
+      kind: 'bulb',
+      dps: {
+        switch: dp('switch_led'), mode: dp('work_mode'), bright: dp('bright_value_v2'), temp: dp('temp_value_v2'),
+        colour: dp('colour_data_v2'), control: dp('control_data'),
+      },
+    };
+  }
+  if (byCode.switch_1) {
+    const named = { power: 'cur_power', current: 'cur_current', voltage: 'cur_voltage', energy: 'add_ele' };
+    const dps = { switch: dp('switch_1'), scales: {} };
+    for (const [name, code] of Object.entries(named)) {
+      if (!byCode[code]) continue;
+      dps[name] = byCode[code].dp;
+      dps.scales[name] = byCode[code].values.scale ?? 0;
+    }
+    return { kind: 'plug', dps };
+  }
+  return null;
+}
+
+/**
+ * The flat's smart lights (docs/SMART-HOME.md): Tuya bulbs and plugs, held by
+ * the worker bin/lights.py over the LAN. Here: which device is which (names,
+ * rooms), scenes, and turning "Wohnzimmer to 20 %" into commands.
+ *
+ * Emits 'change' with view() whenever a light changes, from here or elsewhere.
+ */
+export default class Lights extends EventEmitter {
+  constructor({ config, log }) {
+    super();
+    this.log = log;
+    this.enabled = config.lights !== false;
+    this.devices = new Map(); // id -> { id, key, ip, version, kind, dps, tuyaName }
+    this.states = new Map(); // id -> { online, state }
+    this.config = {
+      devices: {}, rooms: DEFAULT_ROOMS, scenes: DEFAULT_SCENES, daylight: true,
+    };
+    // Lights given a colour or temperature by hand: they keep it until switched off.
+    this.manual = new Set();
+    this.switchedOn = new Map(); // id -> until when its "on" report is our own doing
+    this.busy = new Map(); // id -> until when a fade sent to it still runs
+    this.daylightTimer = null;
+    this.worker = null;
+    this.ready = false;
+    this.stopped = false;
+    this.restartDelay = 2000;
+  }
+
+  /** Reads the device and config files; the worker gets the new list. Returns view(). */
+  load() {
+    const tuya = readJson(TUYA_FILE, []);
+    const config = readJson(CONFIG_FILE, null);
+    this.config = {
+      devices: config?.devices ?? {},
+      rooms: config?.rooms ?? DEFAULT_ROOMS,
+      scenes: config?.scenes ?? DEFAULT_SCENES,
+      daylight: config?.daylight ?? true,
+    };
+    this.devices.clear();
+    for (const dev of Array.isArray(tuya) ? tuya : tuya.devices ?? []) {
+      const d = describe(dev);
+      if (!d) {
+        this.log.debug(`lights: skipping ${dev.name} (${dev.product_name}): not a bulb or plug we know`);
+        continue;
+      }
+      if (!dev.key || !dev.ip) {
+        this.log.warn(`lights: ${dev.name} has no ${dev.key ? 'IP' : 'key'} in devices.json; run the wizard again at home`);
+        continue;
+      }
+      this.devices.set(dev.id, {
+        id: dev.id, key: dev.key, ip: dev.ip, version: dev.version || '3.3', tuyaName: dev.name, ...d,
+      });
+    }
+    if (this.#adopt()) this.#save();
+    for (const id of this.states.keys()) if (!this.devices.has(id)) this.states.delete(id);
+    this.#sendDevices();
+    this.emit('change', this.view());
+    return this.view();
+  }
+
+  /**
+   * Pairing a device again gives it a new id (and key). A new device with the same
+   * name in the Tuya app as one we know, whose old id is gone, takes over its room and name.
+   */
+  #adopt() {
+    let changed = false;
+    const known = this.config.devices;
+    for (const dev of this.devices.values()) {
+      if (known[dev.id]) continue;
+      const old = Object.entries(known).find(([id, c]) => !this.devices.has(id) && c.tuyaName === dev.tuyaName);
+      if (old) {
+        this.log.info(`lights: ${dev.tuyaName} was paired again (${old[0]} -> ${dev.id}), keeping its room`);
+        delete known[old[0]];
+      }
+      known[dev.id] = { name: old?.[1].name ?? dev.tuyaName, room: old?.[1].room ?? null, tuyaName: dev.tuyaName };
+      changed = true;
+    }
+    return changed;
+  }
+
+  #save() {
+    fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true });
+    fs.writeFileSync(CONFIG_FILE, `${JSON.stringify(this.config, null, 2)}\n`);
+  }
+
+  start() {
+    if (!this.enabled) return this.log.info('lights: switched off in config.json');
+    try {
+      this.load();
+    } catch (e) {
+      return this.log.warn('lights:', e.message);
+    }
+    if (!this.devices.size) return this.log.info('lights: no devices (data/tuya/devices.json)');
+    this.#spawn();
+    this.daylightTimer = setInterval(() => this.#daylight(), DAYLIGHT_EVERY);
+    this.daylightTimer.unref();
+  }
+
+  /** Brings every bulb that's on, and not set by hand, to the time of day's temperature. */
+  #daylight(ids = this.devices.keys(), fade = DAYLIGHT_FADE) {
+    if (!this.config.daylight || !this.ready) return;
+    const temp = daylightTemperature() * 10;
+    for (const id of ids) {
+      const dev = this.devices.get(id);
+      const { online, state = {} } = this.states.get(id) ?? {};
+      if (dev?.kind !== 'bulb' || !online || !state.on || this.manual.has(id)) continue;
+      if ((this.busy.get(id) ?? 0) > Date.now()) continue; // a fade still runs: next time
+      if (state.mode === 'white' && Math.abs((state.temp ?? 0) - temp) < DAYLIGHT_SLACK * 10) continue;
+      const target = this.#target(dev, { temperature: temp / 10 });
+      delete target.on; // never switches a light on
+      this.busy.set(id, Date.now() + fade * 1000);
+      this.#send({
+        cmd: 'set', id, target, fade,
+      });
+    }
+  }
+
+  #spawn() {
+    const proc = spawn(python(), [WORKER], { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.worker = proc;
+    readline.createInterface({ input: proc.stdout }).on('line', (line) => this.#onLine(line));
+    readline.createInterface({ input: proc.stderr }).on('line', (line) => this.log.debug('[lights.py]', line));
+    proc.on('error', (e) => this.log.warn('lights worker failed to start:', e.message));
+    proc.on('exit', (code, signal) => {
+      if (this.worker === proc) this.worker = null;
+      this.ready = false;
+      for (const s of this.states.values()) s.online = false;
+      this.emit('change', this.view());
+      if (this.stopped) return;
+      this.log.warn(`lights worker exited (code ${code}, signal ${signal}), restarting in ${this.restartDelay / 1000}s`);
+      setTimeout(() => this.#spawn(), this.restartDelay).unref();
+      this.restartDelay = Math.min(this.restartDelay * 2, 60000);
+    });
+  }
+
+  stop() {
+    this.stopped = true;
+    clearInterval(this.daylightTimer);
+    this.worker?.kill();
+  }
+
+  #send(msg) {
+    if (this.ready) this.worker.stdin.write(`${JSON.stringify(msg)}\n`);
+  }
+
+  #sendDevices() {
+    const devices = [...this.devices.values()].map(({
+      id, key, ip, version, kind, dps,
+    }) => ({
+      id, key, ip, version, kind, dps,
+    }));
+    this.#send({ cmd: 'devices', devices });
+  }
+
+  #onLine(line) {
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return this.log.debug('[lights.py]', line);
+    }
+    if (msg.ready) {
+      this.ready = true;
+      this.restartDelay = 2000;
+      this.log.info(`lights worker ready (${this.devices.size} devices)`);
+      return this.#sendDevices();
+    }
+    if (msg.event === 'state' && this.devices.has(msg.id)) {
+      const before = this.states.get(msg.id);
+      this.states.set(msg.id, { online: msg.online, state: msg.state });
+      if (before?.online !== msg.online) this.log.info(`lights: ${this.#name(msg.id)} ${msg.online ? 'online' : 'offline'}`);
+      const wasOn = before?.online && before.state?.on;
+      const isOn = msg.online && msg.state?.on;
+      if (!isOn) this.manual.delete(msg.id);
+      // Just switched on in the app or at the wall: straight to the time of day.
+      else if (!wasOn && !((this.switchedOn.get(msg.id) ?? 0) > Date.now())) this.#daylight([msg.id], DAYLIGHT_ON_FADE);
+      this.emit('change', this.view());
+    }
+    if (msg.event === 'ip' && this.devices.has(msg.id)) this.#rememberIp(msg.id, msg.ip);
+  }
+
+  /** A device moved: written back to devices.json, so the next start finds it right away. */
+  #rememberIp(id, ip) {
+    this.devices.get(id).ip = ip;
+    try {
+      const tuya = readJson(TUYA_FILE, []);
+      const list = Array.isArray(tuya) ? tuya : tuya.devices;
+      const dev = list.find((d) => d.id === id);
+      if (dev) dev.ip = ip;
+      fs.writeFileSync(TUYA_FILE, JSON.stringify(tuya, null, 4));
+    } catch (e) {
+      this.log.warn('lights: saving the new IP failed:', e.message);
+    }
+  }
+
+  #name(id) {
+    return this.config.devices[id]?.name ?? id;
+  }
+
+  /** Everything, for the web app and /api/lights. Values in percent; colour as { h, s }. */
+  view() {
+    const devices = [...this.devices.values()].map((dev) => {
+      const conf = this.config.devices[dev.id] ?? {};
+      const { online = false, state = {} } = this.states.get(dev.id) ?? {};
+      const out = {
+        id: dev.id, name: conf.name ?? dev.tuyaName, room: conf.room ?? null, kind: dev.kind, online, on: !!state.on,
+      };
+      if (dev.kind === 'bulb') {
+        const colour = state.mode === 'colour';
+        out.mode = colour ? 'colour' : 'white';
+        out.brightness = Math.round((colour ? state.v ?? 1000 : state.bright ?? 1000) / 10);
+        out.temperature = Math.round((state.temp ?? 0) / 10);
+        out.color = { h: state.h ?? 0, s: Math.round((state.s ?? 1000) / 10) };
+      } else {
+        for (const k of ['power', 'current', 'voltage', 'energy']) if (state[k] !== undefined) out[k] = state[k];
+      }
+      return out;
+    });
+    return {
+      devices,
+      rooms: this.config.rooms.map((r) => ({ ...r, devices: devices.filter((d) => d.room === r.id).map((d) => d.id) })),
+      scenes: this.config.scenes.map(({ id, name }) => ({ id, name })),
+      daylight: { on: this.config.daylight, temperature: daylightTemperature() },
+    };
+  }
+
+  /**
+   * One device: { on, brightness (1-100), temperature (0-100, warm to cold),
+   * color ('#rrggbb' or { h, s }), fade (seconds) }, each optional. Setting a
+   * brightness, temperature or colour turns the light on. Plugs only take `on`.
+   */
+  setDevice(id, change) {
+    const dev = this.devices.get(id);
+    if (!dev) throw Object.assign(new Error('No such light'), { status: 404 });
+    const fade = change.fade === undefined ? 0 : Number(change.fade);
+    if (!Number.isFinite(fade) || fade < 0 || fade > MAX_FADE) throw badRequest(`fade must be 0-${MAX_FADE} seconds`);
+    if (!this.ready) throw Object.assign(new Error('Lights are not running'), { status: 503 });
+    const byHand = dev.kind === 'bulb' && (change.temperature !== undefined || change.color !== undefined);
+    if (byHand) this.manual.add(id);
+    let target = this.#target(dev, change);
+    const wasOn = this.states.get(id)?.state?.on;
+    this.busy.set(id, Date.now() + fade * 1000);
+    if (dev.kind === 'bulb' && target.on && !wasOn) {
+      // Switched on from here: in the time of day's temperature from the start
+      // (a report reacting to it would cut a fade short).
+      this.switchedOn.set(id, Date.now() + (fade + 5) * 1000);
+      if (!byHand && this.config.daylight) target = this.#target(dev, { ...change, temperature: daylightTemperature() });
+    }
+    this.#send({
+      cmd: 'set', id, target, fade,
+    });    return { ok: true, online: this.states.get(id)?.online ?? false };
+  }
+
+  #target(dev, { on, brightness, temperature, color }) {
+    const target = {};
+    if (on !== undefined) {
+      if (typeof on !== 'boolean') throw badRequest('on must be true or false');
+      target.on = on;
+    }
+    if (dev.kind !== 'bulb') return target;
+    const state = this.states.get(dev.id)?.state ?? {};
+    if (temperature !== undefined) {
+      if (!Number.isFinite(temperature)) throw badRequest('temperature must be 0-100');
+      target.mode = 'white';
+      target.temp = clamp(Math.round(temperature * 10), 0, 1000);
+    }
+    if (color !== undefined) {
+      const hs = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? hexToHs(color) : color;
+      if (!Number.isFinite(hs?.h) || !Number.isFinite(hs?.s)) throw badRequest("color must be '#rrggbb' or { h, s }");
+      target.mode = 'colour';
+      target.h = clamp(Math.round(hs.h), 0, 360) % 360;
+      target.s = clamp(Math.round(hs.s * 10), 0, 1000);
+    }
+    const mode = target.mode ?? (state.mode === 'colour' ? 'colour' : 'white');
+    if (brightness !== undefined) {
+      if (!Number.isFinite(brightness)) throw badRequest('brightness must be 1-100');
+      target[mode === 'colour' ? 'v' : 'bright'] = clamp(Math.round(brightness * 10), 10, 1000);
+    } else if (target.mode === 'colour' && state.mode !== 'colour') {
+      target.v = state.bright ?? 1000; // white to colour keeps the brightness
+    } else if (target.mode === 'white' && state.mode === 'colour') {
+      target.bright = state.v ?? 1000;
+    }
+    if (on === undefined && (brightness !== undefined || temperature !== undefined || color !== undefined)) target.on = true;
+    return target;
+  }
+
+  /** Every light in a room ("*": all of them). */
+  setRoom(room, change) {
+    const ids = this.#roomDevices(room);
+    if (!ids) throw Object.assign(new Error('No such room'), { status: 404 });
+    for (const id of ids) this.setDevice(id, change);
+    return { ok: true, devices: ids.length };
+  }
+
+  #roomDevices(room) {
+    if (room === '*') return [...this.devices.keys()];
+    if (!this.config.rooms.some((r) => r.id === room)) return null;
+    return [...this.devices.keys()].filter((id) => this.config.devices[id]?.room === room);
+  }
+
+  scene(id) {
+    const scene = this.config.scenes.find((s) => s.id === id);
+    if (!scene) throw Object.assign(new Error('No such scene'), { status: 404 });
+    // "*" first, so a room named in the same scene wins.
+    const entries = Object.entries(scene.set).sort(([a], [b]) => (a === '*' ? -1 : b === '*' ? 1 : 0));
+    const plan = new Map();
+    for (const [room, change] of entries) for (const devId of this.#roomDevices(room) ?? []) plan.set(devId, change);
+    for (const [devId, change] of plan) this.setDevice(devId, { fade: scene.fade ?? 0, ...change });
+    this.log.info(`lights: scene ${scene.name}`);
+    return { ok: true, devices: plan.size };
+  }
+
+  /** Lights following the time of day: on or off (stored in data/lights.json). */
+  setDaylight(on) {
+    if (typeof on !== 'boolean') throw badRequest('on must be true or false');
+    this.config.daylight = on;
+    this.#save();
+    if (on) {
+      this.manual.clear(); // switching it on means: all of them, now
+      this.#daylight(this.devices.keys(), 5);
+    }
+    this.emit('change', this.view());
+    return { ok: true, daylight: on };
+  }
+
+  /** A device's name and room. */
+  configure(id, { name, room }) {
+    const conf = this.config.devices[id];
+    if (!conf) throw Object.assign(new Error('No such light'), { status: 404 });
+    if (name !== undefined) {
+      if (typeof name !== 'string' || !name.trim() || name.length > 40) throw badRequest('name must be 1-40 characters');
+      conf.name = name.trim();
+    }
+    if (room !== undefined) {
+      if (room !== null && !this.config.rooms.some((r) => r.id === room)) throw badRequest('No such room');
+      conf.room = room;
+    }
+    this.#save();
+    this.emit('change', this.view());
+    return { ok: true };
+  }
+
+  /** After running the wizard again: reads both files, and starts the worker if it wasn't running. */
+  reload() {
+    if (!this.enabled) throw Object.assign(new Error('Lights are switched off in config.json'), { status: 409 });
+    const view = this.load();
+    if (!this.worker && this.devices.size) this.#spawn();
+    this.#send({ cmd: 'refresh' });
+    return view;
+  }
+}
