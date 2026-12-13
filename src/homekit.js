@@ -12,6 +12,7 @@ import { DATA_DIR } from './config.js';
 const DIR = path.join(DATA_DIR, 'homekit');
 const IDENTITY_FILE = path.join(DIR, 'identity.json');
 const PORT = 51826; // HAP's usual port; fixed, so a firewall rule can name it
+const TV_PORT = 51827; // the TV is an accessory of its own (one TV per bridge, and iOS wants it unbridged)
 // HomeKit's colour temperature in mired (140 cold to 500 warm); ours 0 (warm) to 100 (cold).
 const MIRED_COLD = 140;
 const MIRED_WARM = 500;
@@ -19,6 +20,19 @@ const MIRED_WARM = 500;
 // request; they're gathered this long and sent to the light as one change.
 const GATHER = 40;
 const SCENE_RESET = 1000; // a scene's switch flips back off after this
+// The Control Center remote's keys -> pi-cast's remote keys (as from the TV's remote over CEC).
+const REMOTE_KEYS = {
+  [Characteristic.RemoteKey.ARROW_UP]: 'up',
+  [Characteristic.RemoteKey.ARROW_DOWN]: 'down',
+  [Characteristic.RemoteKey.ARROW_LEFT]: 'left',
+  [Characteristic.RemoteKey.ARROW_RIGHT]: 'right',
+  [Characteristic.RemoteKey.SELECT]: 'ok',
+  [Characteristic.RemoteKey.BACK]: 'back',
+  [Characteristic.RemoteKey.EXIT]: 'back',
+  [Characteristic.RemoteKey.PLAY_PAUSE]: 'playpause',
+  [Characteristic.RemoteKey.REWIND]: 'rewind',
+  [Characteristic.RemoteKey.FAST_FORWARD]: 'fastforward',
+};
 
 const toMired = (t) => Math.round(MIRED_WARM - (t / 100) * (MIRED_WARM - MIRED_COLD));
 const fromMired = (m) => Math.round(((MIRED_WARM - m) / (MIRED_WARM - MIRED_COLD)) * 100);
@@ -31,12 +45,21 @@ const offline = () => new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE
  * changes through Lights, so AUTO and MANUAL work as in the web app (on and
  * off keep AUTO; brightness, colour or temperature make a bulb MANUAL).
  *
- * Emits 'change' with view() when the pairing changes.
+ * With `tv` (an adapter from index.js, see #tvAccessory), pi-cast is also a
+ * television of its own in Home: power over CEC, its screens as inputs, the
+ * Control Center remote and the volume buttons. It's a second accessory with
+ * the same setup code, paired on its own.
+ *
+ * Emits 'change' with view() when a pairing changes.
  */
 export default class HomeKit extends EventEmitter {
-  constructor({ lights, log, name = 'pi-cast' }) {
+  constructor({
+    lights, log, tv = null, name = 'pi-cast',
+  }) {
     super();
     this.lights = lights;
+    this.tv = tv;
+    this.tvAccessory = null;
     this.log = log;
     this.name = name;
     this.bridge = null;
@@ -81,6 +104,26 @@ export default class HomeKit extends EventEmitter {
     });
     this.qr = await QRCode.toString(this.bridge.setupURI(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
     this.log.info(`homekit: bridge up on port ${PORT}, ${this.paired() ? 'paired' : `setup code ${pincode}`}`);
+    if (this.tv) await this.#publishTv();
+  }
+
+  async #publishTv() {
+    const { pincode } = this.identity;
+    const { username, setupID } = this.identity.tv;
+    this.tvAccessory = this.#tvAccessory();
+    this.tvAccessory.on('paired', () => this.#changed('TV paired'));
+    this.tvAccessory.on('unpaired', () => this.#changed('TV unpaired'));
+    await this.tvAccessory.publish({
+      username,
+      pincode,
+      setupID,
+      port: TV_PORT,
+      category: Categories.TELEVISION,
+      advertiser: MDNSAdvertiser.AVAHI,
+      addIdentifyingMaterial: false,
+    });
+    this.tvQr = await QRCode.toString(this.tvAccessory.setupURI(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+    this.log.info(`homekit: TV up on port ${TV_PORT}, ${this.tvAccessory._accessoryInfo?.paired() ? 'paired' : 'not paired'}`);
   }
 
   #changed(what) {
@@ -92,12 +135,17 @@ export default class HomeKit extends EventEmitter {
     return !!this.bridge?._accessoryInfo?.paired();
   }
 
-  /** For the web app: whether it runs and is paired, and the setup code with its QR code (SVG). */
+  /** For the web app: whether it runs and is paired, and the setup code with its QR code (SVG); the same for the TV. */
   view() {
     if (!this.bridge) return { running: false };
     const paired = this.paired();
+    const tvPaired = !!this.tvAccessory?._accessoryInfo?.paired();
     return {
-      running: true, paired, code: paired ? null : this.identity.pincode, qr: paired ? null : this.qr,
+      running: true,
+      paired,
+      code: paired && (tvPaired || !this.tvAccessory) ? null : this.identity.pincode,
+      qr: paired ? null : this.qr,
+      tv: this.tvAccessory ? { paired: tvPaired, qr: tvPaired ? null : this.tvQr } : null,
     };
   }
 
@@ -108,7 +156,9 @@ export default class HomeKit extends EventEmitter {
   async reset() {
     if (!this.bridge) throw Object.assign(new Error('HomeKit is not running'), { status: 503 });
     await this.bridge.destroy(); // unpublishes and forgets its pairings
+    await this.tvAccessory?.destroy();
     this.bridge = null;
+    this.tvAccessory = null;
     this.accessories.clear();
     this.signature = '';
     for (const f of fs.readdirSync(DIR)) fs.rmSync(path.join(DIR, f), { recursive: true, force: true });
@@ -120,6 +170,63 @@ export default class HomeKit extends EventEmitter {
 
   async stop() {
     await this.bridge?.unpublish();
+    await this.tvAccessory?.unpublish();
+  }
+
+  // --- The TV ---
+
+  /**
+   * `this.tv`: { name, inputs: [{ id, name }], power(), setPower(on), input(),
+   * setInput(id), key(name), volume(step), muted(), setMuted(on) } and an
+   * EventEmitter with 'change' when any of them changes.
+   */
+  #tvAccessory() {
+    const tv = this.tv;
+    const { name } = tv;
+    const accessory = new Accessory(name, uuid.generate(`pi-cast:tv:${this.identity.tv.username}`));
+    accessory.category = Categories.TELEVISION;
+    accessory.getService(Service.AccessoryInformation)
+      .setCharacteristic(Characteristic.Manufacturer, 'pi-cast')
+      .setCharacteristic(Characteristic.Model, 'Raspberry Pi')
+      .setCharacteristic(Characteristic.SerialNumber, this.identity.tv.username);
+    const t = accessory.addService(Service.Television, name);
+    t.setPrimaryService(true);
+    t.setCharacteristic(Characteristic.ConfiguredName, name);
+    t.setCharacteristic(Characteristic.SleepDiscoveryMode, Characteristic.SleepDiscoveryMode.ALWAYS_DISCOVERABLE);
+    const active = t.getCharacteristic(Characteristic.Active);
+    const input = t.getCharacteristic(Characteristic.ActiveIdentifier);
+    active.onGet(() => (tv.power() ? 1 : 0)).onSet((v) => { tv.setPower(v === 1); });
+    input.onGet(() => tv.input()).onSet((v) => { tv.setInput(v); });
+    t.getCharacteristic(Characteristic.RemoteKey).onSet((v) => {
+      const key = REMOTE_KEYS[v];
+      if (key) tv.key(key);
+    });
+    for (const { id, name: inputName, home } of tv.inputs) {
+      const i = accessory.addService(Service.InputSource, inputName, `input-${id}`);
+      i.setCharacteristic(Characteristic.Identifier, id)
+        .setCharacteristic(Characteristic.ConfiguredName, inputName)
+        .setCharacteristic(Characteristic.IsConfigured, Characteristic.IsConfigured.CONFIGURED)
+        .setCharacteristic(Characteristic.InputSourceType, home ? Characteristic.InputSourceType.HOME_SCREEN : Characteristic.InputSourceType.APPLICATION)
+        .setCharacteristic(Characteristic.CurrentVisibilityState, Characteristic.CurrentVisibilityState.SHOWN);
+      t.addLinkedService(i);
+    }
+    const speaker = accessory.addService(Service.TelevisionSpeaker, `${name} Lautsprecher`);
+    speaker.setCharacteristic(Characteristic.Active, Characteristic.Active.ACTIVE)
+      .setCharacteristic(Characteristic.VolumeControlType, Characteristic.VolumeControlType.RELATIVE);
+    speaker.getCharacteristic(Characteristic.VolumeSelector)
+      .onSet((v) => { tv.volume(v === Characteristic.VolumeSelector.INCREMENT ? 1 : -1); });
+    const mute = speaker.getCharacteristic(Characteristic.Mute);
+    mute.onGet(() => tv.muted()).onSet((v) => { tv.setMuted(!!v); });
+    t.addLinkedService(speaker);
+    const last = {};
+    tv.on('change', () => {
+      const now = { active: tv.power() ? 1 : 0, input: tv.input(), mute: tv.muted() };
+      if (now.active !== last.active) active.updateValue(now.active);
+      if (now.input !== last.input) input.updateValue(now.input);
+      if (now.mute !== last.mute) mute.updateValue(now.mute);
+      Object.assign(last, now);
+    });
+    return accessory;
   }
 
   // --- Accessories ---
@@ -345,23 +452,30 @@ export default class HomeKit extends EventEmitter {
 
 /** The bridge's HomeKit id, setup code and setup id: made once, kept in data/homekit/. */
 function loadIdentity() {
+  let identity = null;
   try {
     const id = JSON.parse(fs.readFileSync(IDENTITY_FILE, 'utf8'));
-    if (id.username && id.pincode && id.setupID) return id;
+    if (id.username && id.pincode && id.setupID) identity = id;
   } catch {
     // made below
   }
-  const bytes = crypto.randomBytes(6);
-  bytes[0] = (bytes[0] & 0xfe) | 0x02; // unicast, locally administered
-  const identity = {
-    username: [...bytes].map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':'),
-    pincode: setupCode(),
-    setupID: Array.from(crypto.randomBytes(4), (b) => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[b % 36]).join(''),
-  };
+  if (identity?.tv?.username) return identity;
+  // The bridge's, and the TV's (added later, with the bridge's code).
+  identity ??= { username: hapId(), pincode: setupCode(), setupID: setupId() };
+  identity.tv = { username: hapId(), setupID: setupId() };
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(IDENTITY_FILE, `${JSON.stringify(identity, null, 2)}\n`);
   return identity;
 }
+
+/** A HomeKit id: a random MAC address, unicast and locally administered. */
+function hapId() {
+  const bytes = crypto.randomBytes(6);
+  bytes[0] = (bytes[0] & 0xfe) | 0x02;
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(':');
+}
+
+const setupId = () => Array.from(crypto.randomBytes(4), (b) => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[b % 36]).join('');
 
 /** A random setup code "123-45-678", not one of those HomeKit refuses. */
 export function setupCode() {

@@ -22,6 +22,8 @@ export function createLights({ api, getTr }) {
   let view = null;
   // A slider being dragged keeps its value until it's let go.
   let dragging = null;
+  // The devices on the Wi-Fi, once "Handy hinzufügen" asked the Fritzbox (null: not asked).
+  let netDevices = null;
 
   const send = (path, body) => api('POST', path, body).catch(() => {});
   const swatch = ({ h, s }, brightness) => `hsl(${h} ${Math.max(s, 8)}% ${45 + (100 - s) / 2 * 0.9}% / ${0.35 + brightness / 154})`;
@@ -142,6 +144,78 @@ export function createLights({ api, getTr }) {
     );
   }
 
+  /** Who's home: each person's phone on the Wi-Fi; adding one picks it from the Fritzbox's list. */
+  function presence() {
+    const tr = getTr();
+    const p = view.presence;
+    if (!p) return null;
+    const rows = p.people.map((person) => el(
+      'div',
+      { class: `l-device${person.home ? ' on' : ''}` },
+      el(
+        'div',
+        { class: 'l-head' },
+        el('span', { class: 'l-dot', style: person.home ? 'background: var(--accent)' : '' }),
+        el('div', { class: 'l-text' }, el('span', {}, person.name), el('span', {}, person.home ? tr('presenceHome')
+          : tr('presenceAway', { time: person.since ? time(person.since) : '' }))),
+        el('button', {
+          type: 'button',
+          class: 'text-btn',
+          onclick: () => {
+            if (window.confirm(tr('presenceRemoveConfirm', { name: person.name }))) api('DELETE', `/api/presence/person/${person.id}`).catch(() => {});
+          },
+        }, tr('presenceRemove')),
+      ),
+    ));
+    const known = new Set(p.people.map((x) => x.mac));
+    const picks = (netDevices ?? []).filter((d) => !known.has(d.mac)).map((d) => el(
+      'div',
+      { class: 'l-device' },
+      el(
+        'div',
+        { class: 'l-head' },
+        el('div', { class: 'l-text' }, el('span', {}, d.name || d.mac), el('span', {}, `${d.ip} · ${d.mac}`)),
+        el('button', {
+          type: 'button',
+          class: 'text-btn',
+          onclick: () => {
+            const name = window.prompt(tr('presenceNamePrompt'));
+            if (!name) return;
+            netDevices = null;
+            api('POST', '/api/presence/person', { name, mac: d.mac }).catch(() => {});
+          },
+        }, tr('presenceAdd')),
+      ),
+    ));
+    const addBtn = el('button', {
+      type: 'button',
+      class: 'ghost-btn',
+      onclick: () => {
+        if (netDevices) {
+          netDevices = null;
+          render();
+          return;
+        }
+        api('GET', '/api/presence/devices').then((list) => {
+          netDevices = list;
+          render();
+        }).catch(() => {});
+      },
+    }, tr(netDevices ? 'presenceAddCancel' : 'presenceAddPhone'));
+    const sub = !p.configured ? tr('presenceNone') : p.home ? tr('presenceSomeone') : tr('presenceNobody');
+    return el(
+      'section',
+      { class: 'group' },
+      el('h2', { class: 'section-label' }, tr('presenceTitle')),
+      el('p', { class: 'hint' }, sub + (p.error ? ` · ${tr('presenceFritzError')}` : '')),
+      rows.length ? el('div', { class: 'list' }, ...rows) : null,
+      picks.length ? el('div', { class: 'list' }, ...picks) : null,
+      netDevices && !picks.length ? el('p', { class: 'hint' }, tr('presenceNoDevices')) : null,
+      el('div', { class: 'l-scenes' }, addBtn),
+      el('p', { class: 'hint' }, tr('presenceHint')),
+    );
+  }
+
   /** Apple Home: the setup code and its QR code until paired, then a reset. */
   function homekit() {
     const tr = getTr();
@@ -150,8 +224,22 @@ export function createLights({ api, getTr }) {
     const reset = () => {
       if (window.confirm(tr('homekitResetConfirm'))) api('POST', '/api/homekit/reset').catch(() => {});
     };
-    const qr = !hk.paired && hk.qr ? el('div', { class: 'l-qr', 'aria-label': tr('homekitQr') }) : null;
-    if (qr) qr.innerHTML = hk.qr; // our own SVG, from src/homekit.js
+    const qrBox = (svg) => {
+      const box = el('div', { class: 'l-qr', 'aria-label': tr('homekitQr') });
+      box.innerHTML = svg; // our own SVG, from src/homekit.js
+      return box;
+    };
+    const qr = !hk.paired && hk.qr ? qrBox(hk.qr) : null;
+    const tvRow = hk.tv ? el(
+      'div',
+      { class: 'l-device' },
+      el(
+        'div',
+        { class: 'l-head' },
+        el('div', { class: 'l-text' }, el('span', {}, tr(hk.tv.paired ? 'homekitTvPaired' : 'homekitTvUnpaired')), el('span', {}, hk.tv.paired ? tr('homekitTvPairedSub') : hk.code)),
+      ),
+      !hk.tv.paired && hk.tv.qr ? qrBox(hk.tv.qr) : null,
+    ) : null;
     return el(
       'section',
       { class: 'group' },
@@ -166,7 +254,7 @@ export function createLights({ api, getTr }) {
           el('button', { type: 'button', class: 'text-btn', onclick: reset }, tr('homekitReset')),
         ),
         qr,
-      )),
+      ), tvRow),
       el('p', { class: 'hint' }, tr(hk.paired ? 'homekitHintPaired' : 'homekitHint')),
     );
   }
@@ -193,6 +281,7 @@ export function createLights({ api, getTr }) {
       ...sections,
       view.devices.length ? wake() : null,
       el('p', { class: 'hint' }, tr('lightsAutoHint')),
+      presence(),
       homekit(),
     ].filter(Boolean));
   }

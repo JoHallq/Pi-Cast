@@ -58,6 +58,8 @@ const WAKE_FROM = { h: 30, s: 100, brightness: 1 };
 const WAKE_TO = { h: 38, s: 20, brightness: 100 };
 const WAKE_ROOM = 'zimmer';
 const WAKE_EVERY = 20 * 1000;
+// Coming home after dark (§4): this room's bulbs come on. `arriveRoom` in data/lights.json changes it.
+const ARRIVE_ROOM = 'flur';
 
 /**
  * The next alarm from what the phone sends: '07:30' or '7:30 AM' (the next time
@@ -195,8 +197,12 @@ function describe(dev) {
  * Emits 'change' with view() whenever a light changes, from here or elsewhere.
  */
 export default class Lights extends EventEmitter {
-  /** getPlace: () => { lat, lon } or null, for sunrise and sunset (the weather place). */
-  constructor({ config, log, getPlace = () => null }) {
+  /**
+   * getPlace: () => { lat, lon } or null, for sunrise and sunset (the weather place).
+   * isHome: () => whether someone's home (src/presence.js): nobody home, no schedule
+   * switches a light on and the wake-up light doesn't run.
+   */
+  constructor({ config, log, getPlace = () => null, isHome = () => true }) {
     super();
     this.log = log;
     this.enabled = config.lights !== false;
@@ -207,6 +213,7 @@ export default class Lights extends EventEmitter {
     this.busy = new Map(); // id -> until when a fade sent to it still runs
     this.autoTimer = null;
     this.getPlace = getPlace;
+    this.isHome = isHome;
     this.scheduled = new Map(); // id -> what its schedule last wanted (on or off)
     this.wakeStarted = { at: null, ids: new Set() }; // bulbs whose wake-up fade was sent
     this.worker = null;
@@ -225,6 +232,7 @@ export default class Lights extends EventEmitter {
       scenes: config?.scenes ?? DEFAULT_SCENES,
       daylight: Array.isArray(config?.daylight) ? config.daylight : undefined, // a curve of our own
       wake: config?.wake ?? undefined, // { at: ISO time, room }
+      arriveRoom: config?.arriveRoom ?? undefined,
     };
     this.devices.clear();
     for (const dev of Array.isArray(tuya) ? tuya : tuya.devices ?? []) {
@@ -298,21 +306,23 @@ export default class Lights extends EventEmitter {
   }
 
   /**
-   * Devices on a schedule ("sun": on from sunset to sunrise). Acts when what the
-   * schedule wants changes (and once at the start), so switching one by hand in
-   * between holds until the next sunset or sunrise.
+   * Devices on a schedule ("sun": on from sunset to sunrise, while someone's
+   * home). Acts when what the schedule wants changes (and once at the start), so
+   * switching one by hand in between holds until the next sunset, sunrise,
+   * arrival or leaving.
    */
   #schedule(ids = this.devices.keys()) {
     if (!this.ready) return;
     const place = this.getPlace();
     if (!place) return;
-    const want = isDark(new Date(), place.lat, place.lon);
+    const dark = isDark(new Date(), place.lat, place.lon);
+    const want = dark && this.isHome();
     for (const id of ids) {
       if (this.config.devices[id]?.schedule !== 'sun' || !this.states.get(id)?.online) continue;
       if (this.scheduled.get(id) === want) continue;
       this.scheduled.set(id, want);
       if (this.states.get(id)?.state?.on === want) continue;
-      this.log.info(`lights: ${this.#name(id)} ${want ? 'on (sunset)' : 'off (sunrise)'}`);
+      this.log.info(`lights: ${this.#name(id)} ${want ? 'on (dark, someone home)' : dark ? 'off (nobody home)' : 'off (sunrise)'}`);
       this.setDevice(id, { on: want, fade: 3 });
     }
   }
@@ -344,6 +354,7 @@ export default class Lights extends EventEmitter {
     if (!wake || !this.ready) return;
     const at = Date.parse(wake.at);
     const now = Date.now();
+    if (!this.isHome() && now < at + WAKE_HOLD) return; // nobody to wake
     if (now >= at + WAKE_HOLD) {
       delete this.config.wake;
       this.#save();
@@ -656,6 +667,37 @@ export default class Lights extends EventEmitter {
     for (const [devId, change] of plan) this.setDevice(devId, { fade: scene.fade ?? 0, ...change });
     this.log.info(`lights: scene ${scene.name}`);
     return { ok: true, devices: plan.size };
+  }
+
+  /** The last one left (src/presence.js): every light off. */
+  allOff() {
+    if (!this.ready) return { ok: false };
+    let n = 0;
+    for (const id of this.devices.keys()) {
+      const { online, state = {} } = this.states.get(id) ?? {};
+      if (!online || !state.on) continue;
+      this.setDevice(id, { on: false, fade: 2 });
+      n++;
+    }
+    this.log.info(`lights: nobody home, ${n} off`);
+    return { ok: true, devices: n };
+  }
+
+  /**
+   * The first one home: the schedules apply again (the fairy lights come on if
+   * it's dark), and after dark the arrival room's bulbs come on, in AUTO.
+   */
+  arrived(room = this.config.arriveRoom ?? ARRIVE_ROOM) {
+    if (!this.ready) return;
+    this.#schedule();
+    const place = this.getPlace();
+    if (!place || !isDark(new Date(), place.lat, place.lon)) return;
+    for (const id of this.#roomDevices(room) ?? []) {
+      const { online, state = {} } = this.states.get(id) ?? {};
+      if (this.devices.get(id).kind !== 'bulb' || !online || state.on) continue;
+      this.log.info(`lights: ${this.#name(id)} on (someone came home)`);
+      this.setDevice(id, { on: true, fade: 1 });
+    }
   }
 
   /** A device's name and room. */

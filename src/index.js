@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,7 @@ import YtComments from './ytComments.js';
 import Radio from './radio.js';
 import Lights from './lights.js';
 import HomeKit from './homekit.js';
+import Presence from './presence.js';
 import Playback from './playback.js';
 import Cast from './cast.js';
 import Settings, { streamlinkQuality } from './settings.js';
@@ -60,10 +62,18 @@ const reels = new Reels({
   instagram, playback, controls, log,
 });
 const party = new Party({ log });
-const lights = new Lights({ config, log, getPlace: () => settings.get().weatherPlace });
+// Who's home (docs/SMART-HOME.md §3): the phones on the Fritzbox's Wi-Fi.
+const presence = new Presence({ config, log });
+const lights = new Lights({
+  config, log, getPlace: () => settings.get().weatherPlace, isHome: () => presence.someoneHome(),
+});
+// pi-cast as a TV in Apple Home: the adapter is filled in below, once the TV screens and CEC exist.
+const homeTv = new EventEmitter();
 // Apple Home (docs/SMART-HOME.md §8.3): `"homekit": false` in config.json switches it off.
-const homekit = config.homekit === false ? null : new HomeKit({ lights, log });
-const lightsView = () => ({ ...lights.view(), homekit: homekit?.view() ?? { running: false } });
+const homekit = config.homekit === false ? null : new HomeKit({ lights, log, tv: homeTv });
+const lightsView = () => ({
+  ...lights.view(), homekit: homekit?.view() ?? { running: false }, presence: presence.view(),
+});
 
 function lanAddress() {
   const all = Object.values(os.networkInterfaces()).flat()
@@ -103,6 +113,7 @@ lights.on('change', () => {
   }, 100);
 });
 homekit?.on('change', () => events.send('lights', lightsView()));
+presence.on('change', () => events.send('lights', lightsView()));
 // Each phone gets its own view of the game night (who they are).
 let partyTimer = null;
 party.on('change', () => {
@@ -338,6 +349,78 @@ function setStandby(on) {
   if (!on && !playback.source) sounds.startup();
 }
 cec.on('power', (power) => setStandby(power === 'standby' && settings.get().cecStandby));
+
+// --- Nobody home: everything off. First one back: the lights' arrival rules. ---
+presence.on('leave', ({ last }) => {
+  if (!last) return;
+  lights.allOff();
+  if (playback.source) controls.stop().catch((e) => log.warn('stopping (nobody home) failed:', e.message));
+  if (settings.get().cecEnabled) cec.standby();
+});
+presence.on('arrive', ({ first }) => {
+  if (first) lights.arrived();
+});
+
+// --- pi-cast as a TV in Apple Home (src/homekit.js) ---
+const HOME_INPUTS = { home: 1, radio: 2, games: 3, reels: 4 };
+/** Back to the home screen: closes Reels, game night and the radio grid, and stops what plays. */
+function goHome() {
+  if (reels.active) reels.close();
+  if (party.active) party.close();
+  if (radio.active) radio.close();
+  if (playback.source) controls.stop().catch((e) => log.warn('stopping failed:', e.message));
+}
+Object.assign(homeTv, {
+  name: 'Fernseher',
+  inputs: [
+    { id: HOME_INPUTS.home, name: 'Startseite', home: true },
+    { id: HOME_INPUTS.radio, name: 'Radio' },
+    { id: HOME_INPUTS.games, name: 'Spieleabend' },
+    { id: HOME_INPUTS.reels, name: 'Instagram Reels' },
+  ],
+  // The TV's own power over CEC; without CEC, whether pi-cast is in standby.
+  power: () => (settings.get().cecEnabled && cec.power ? cec.power === 'on' : !playback.standby),
+  setPower(on) {
+    if (!settings.get().cecEnabled) return setStandby(!on);
+    if (on) cec.switchInput();
+    else cec.standby();
+  },
+  input() {
+    const screen = tv.screen();
+    if (screen === 'radio' || screen === 'radioList') return HOME_INPUTS.radio;
+    if (screen === 'games') return HOME_INPUTS.games;
+    if (screen === 'reels') return HOME_INPUTS.reels;
+    return HOME_INPUTS.home;
+  },
+  setInput(id) {
+    if (settings.get().cecEnabled) cec.switchInput(); // picking an input means watching
+    if (id === homeTv.input()) return;
+    goHome();
+    if (id === HOME_INPUTS.radio) radio.open();
+    if (id === HOME_INPUTS.games) party.open();
+    if (id === HOME_INPUTS.reels) reels.open().catch((e) => log.warn('opening Reels failed:', e.message));
+  },
+  key: (key) => remoteKey(key),
+  volume(step) {
+    const level = Math.max(0, Math.min(100, Math.round((mpv.props.volume ?? 100) / 5) * 5 + step * 5));
+    controls.setVolume({ level }).catch((e) => log.debug('volume failed:', e.message));
+    tv.toast(translator(settings.get().language)('volumeToast', { level }));
+  },
+  muted: () => !!mpv.props.mute,
+  setMuted: (on) => controls.setVolume({ muted: on }).catch((e) => log.debug('mute failed:', e.message)),
+});
+let homeTvTimer = null;
+const homeTvChanged = () => {
+  homeTvTimer ??= setTimeout(() => {
+    homeTvTimer = null;
+    homeTv.emit('change');
+  }, 200);
+};
+for (const source of [playback, radio, party, reels]) source.on('change', homeTvChanged);
+cec.on('power', homeTvChanged);
+mpv.on('property', (name) => {
+  if (name === 'mute') homeTvChanged();
+});
 settings.on('change', (values, changed) => {
   if (changed.includes('cecStandby') && !values.cecStandby) setStandby(false);
   if (changed.includes('cecEnabled')) (values.cecEnabled ? cec.start() : cec.stop());
@@ -381,6 +464,7 @@ function startWorkers() {
   instagram.start();
   streamlink.start();
   lights.start();
+  presence.start();
   homekit?.start();
 }
 playback.once('backdrop', startWorkers);
@@ -388,7 +472,7 @@ setTimeout(startWorkers, 30000).unref();
 await cast.start(settings.get().deviceName);
 
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, lightsView, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);
@@ -400,6 +484,7 @@ async function shutdown() {
   ytdl.stop();
   instagram.stop();
   lights.stop();
+  presence.stop();
   await homekit?.stop().catch(() => {});
   await streamlink.close();
   streamlink.stop();

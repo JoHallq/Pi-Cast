@@ -57,6 +57,19 @@ Two people live in the flat, each with an iPhone. "Someone home" = at least one 
 - **Leaving:** the Pi asks the Fritzbox which hosts are active (TR-064, needs a Fritzbox user for pi-cast), or pings the phones itself. iPhones drop off the Wi-Fi or stop answering pings while asleep, so "away" counts only after **10–15 minutes** without the phone.
 - The phones are configured by MAC in the settings (not in git).
 
+**Built (2026-12-13)** in `src/presence.js`:
+- **The Fritzbox (7430, FRITZ!OS 7.31) answers TR-064's Hosts service without a login**: `GetSpecificHostEntry` by MAC gives `NewActive`, `GetGenericHostEntry` by index the whole list. So no Fritzbox user is needed. pi-cast asks every 30 s for each phone (`http://fritz.box:49000`; `"fritzbox"` in `config.json` changes the host). No answer from the Fritzbox changes nothing; it shows as an error in the web app.
+- **Away after 10 minutes unseen**; seen again: home at once. At start every person counts as home, as if just seen, so a restart isn't a leaving.
+- People in `data/presence.json` (`{ people: [{ id, name, mac }] }`), added in the web app's lights view under "Zu Hause": "Handy hinzufügen" lists the devices on the Wi-Fi now (from the Fritzbox, phones first, about 4 s for 64 entries), pick one and give a name. API: `GET /api/presence`, `GET /api/presence/devices`, `POST /api/presence/person { name, mac }`, `DELETE /api/presence/person/<id>`.
+- **Arriving from a Shortcut** (optional, faster than the 30 s poll): `POST /api/presence { "person": "<id or name>" }`.
+- Nobody set up: always someone home, everything runs as before.
+- The Fritzbox list showed many old "iPhone" and "Watch" entries with different MACs: phones on rotating private addresses. The phones to track must be on **Fixed**.
+
+**What follows from it** (`src/index.js`, `src/lights.js`):
+- **The last one leaves:** every light that's on goes off (2 s fade), playback stops, the TV goes to standby over CEC (if CEC is on).
+- **Nobody home:** the sunset schedule doesn't switch anything on (it wants "on" only when dark *and* someone home, so the fairy lights go off when the last one leaves and come on again on arrival after dark); the wake-up light doesn't run.
+- **The first one back:** the schedules apply at once, and after dark the bulbs in the arrival room (`flur`; `arriveRoom` in `data/lights.json`) come on in AUTO.
+
 ## 4. Rules (draft)
 
 - **On when someone is home and it's dark.** Sunrise and sunset come from Open-Meteo, which `weather.js` already uses.
@@ -136,8 +149,8 @@ Both flatmates have iPhones, so pi-cast shows up in Apple Home as a **HomeKit br
 - **Not done, on purpose:**
   - **Adaptive Lighting** (HomeKit's own daylight curve): needs a home hub, and would fight pi-cast's AUTO.
   - **Matter** instead of HAP: Apple Home needs a home hub for any Matter device.
-  - **pi-cast as a TV accessory** (HomeKit's television service: power, inputs, the Control Center remote with its arrow keys mapped to `/api/tv/key`, volume with the iPhone's buttons): possible later. HomeKit allows one TV per bridge and Homebridge publishes them as a separate accessory, so it would be a second pairing code.
   - Presence and the thermometers as sensors: once those exist in pi-cast.
+- **pi-cast as a TV ("Fernseher"), built 2026-12-13:** a second accessory of its own (port 51827, its own HomeKit id in `identity.json` under `tv`, the **same setup code** as the bridge), since HomeKit allows one TV per bridge and iOS wants TVs unbridged. Paired separately (the web app shows its QR code under the bridge's). It has: **power** (on: CEC "image view on" + active source, as a cast does; off: CEC standby; the state is the TV's CEC power, or pi-cast's standby without CEC); **inputs** Startseite, Radio, Spieleabend, Instagram Reels (picking one closes the others and stops what plays, then opens it; the current one follows the TV screen); the **Control Center remote**: arrows, select, back, play/pause, rewind/fast-forward go to the same handler as the TV's remote over CEC (`remoteKey`); **volume** with the iPhone's buttons in ±5 % steps of mpv's volume, with the TV toast, and mute.
 - **A home hub** (HomePod or Apple TV): **the flat has none (2026-12-08)**. Without one: control only at home on the Wi-Fi (or through the Fritzbox's WireGuard VPN), no Apple Home automations, no Adaptive Lighting, and **inviting the flatmate only works while at home, or not at all**: Apple's support note (support.apple.com/126270) says a home on the new Home architecture needs a hub to share control, and a home without the new architecture can share only while you're home, with the guest controlling only on the home Wi-Fi. If that fails, the flatmate uses the web app, Shortcuts and NFC. Rules and presence stay in pi-cast either way.
 - pi-cast stays the brain: rules, playback reactions and the TV screen work without Apple Home; HomeKit is one more way to control the same lights.
 

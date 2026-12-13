@@ -9,7 +9,7 @@ const ICON_SIZES = [180, 192, 512];
 
 /** Web app + JSON API. Live state goes out over SSE at /api/events. */
 export default function createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, lightsView, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, findPlace, getStatus, getTheme, log,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -132,6 +132,12 @@ export default function createWebServer({
     return lights.setWake(body);
   }));
   app.post('/api/scene/:id', action((body, req) => lights.scene(req.params.id)));
+  // Who's home (src/presence.js). POST /api/presence { person } is the Shortcut's "I'm home".
+  app.get('/api/presence', (req, res) => res.json(presence.view()));
+  app.post('/api/presence', action(({ person }) => presence.arrived(person)));
+  app.get('/api/presence/devices', action(() => presence.devices()));
+  app.post('/api/presence/person', action((body) => presence.add(body)));
+  app.delete('/api/presence/person/:id', action((body, req) => presence.remove(req.params.id)));
   // Apple Home (src/homekit.js): pairing state and setup code; reset forgets every pairing.
   app.get('/api/homekit', (req, res) => res.json(homekit?.view() ?? { running: false }));
   app.post('/api/homekit/reset', action(() => {

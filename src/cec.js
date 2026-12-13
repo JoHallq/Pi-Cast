@@ -141,6 +141,13 @@ export default class Cec extends EventEmitter {
     this.proc.stdin.write('as\n'); // "active source": this input
   }
 
+  /** Puts the TV in standby (Apple Home's TV switch, or nobody home). */
+  standby() {
+    if (!this.proc) return;
+    this.log.info('HDMI-CEC: TV to standby');
+    this.proc.stdin.write('standby 0\n');
+  }
+
   #onLine(line) {
     if (line.includes('connection opened')) this.restartDelay = 5000;
     if (/ERROR|could not|failed/i.test(line)) this.log.debug('[cec]', line.trim());
