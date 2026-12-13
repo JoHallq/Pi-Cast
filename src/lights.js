@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { ROOT, DATA_DIR } from './config.js';
+import { sunTimes, isDark } from './sun.js';
 
 const WORKER = path.join(ROOT, 'bin', 'lights.py');
 // Written by tinytuya's wizard (docs/SMART-HOME.md §2.1): ids, keys, IPs, datapoints.
@@ -39,6 +40,7 @@ const DAYLIGHT = [
 const AUTO_EVERY = 5 * 60 * 1000;
 const AUTO_FADE = 60; // each step, unnoticed
 const AUTO_ON_FADE = 1; // a light just switched on elsewhere
+const SCHEDULE_EVERY = 60 * 1000;
 
 /** The AUTO look at a time: { h: 0-360, s: 0-100, brightness: 1-100 }. */
 export function daylightLook(date = new Date(), curve = DAYLIGHT) {
@@ -117,7 +119,8 @@ function describe(dev) {
  * Emits 'change' with view() whenever a light changes, from here or elsewhere.
  */
 export default class Lights extends EventEmitter {
-  constructor({ config, log }) {
+  /** getPlace: () => { lat, lon } or null, for sunrise and sunset (the weather place). */
+  constructor({ config, log, getPlace = () => null }) {
     super();
     this.log = log;
     this.enabled = config.lights !== false;
@@ -127,6 +130,8 @@ export default class Lights extends EventEmitter {
     this.switchedOn = new Map(); // id -> until when its "on" report is our own doing
     this.busy = new Map(); // id -> until when a fade sent to it still runs
     this.autoTimer = null;
+    this.getPlace = getPlace;
+    this.scheduled = new Map(); // id -> what its schedule last wanted (on or off)
     this.worker = null;
     this.ready = false;
     this.stopped = false;
@@ -201,6 +206,35 @@ export default class Lights extends EventEmitter {
     this.#spawn();
     this.autoTimer = setInterval(() => this.#auto(), AUTO_EVERY);
     this.autoTimer.unref();
+    this.scheduleTimer = setInterval(() => this.#schedule(), SCHEDULE_EVERY);
+    this.scheduleTimer.unref();
+  }
+
+  /** Today's sunrise and sunset at the weather place, as ISO times; null without a place. */
+  #sun() {
+    const place = this.getPlace();
+    const t = place && sunTimes(new Date(), place.lat, place.lon);
+    return t ? { rise: t.rise.toISOString(), set: t.set.toISOString() } : null;
+  }
+
+  /**
+   * Devices on a schedule ("sun": on from sunset to sunrise). Acts when what the
+   * schedule wants changes (and once at the start), so switching one by hand in
+   * between holds until the next sunset or sunrise.
+   */
+  #schedule(ids = this.devices.keys()) {
+    if (!this.ready) return;
+    const place = this.getPlace();
+    if (!place) return;
+    const want = isDark(new Date(), place.lat, place.lon);
+    for (const id of ids) {
+      if (this.config.devices[id]?.schedule !== 'sun' || !this.states.get(id)?.online) continue;
+      if (this.scheduled.get(id) === want) continue;
+      this.scheduled.set(id, want);
+      if (this.states.get(id)?.state?.on === want) continue;
+      this.log.info(`lights: ${this.#name(id)} ${want ? 'on (sunset)' : 'off (sunrise)'}`);
+      this.setDevice(id, { on: want, fade: 3 });
+    }
   }
 
   #isAuto(id) {
@@ -253,6 +287,7 @@ export default class Lights extends EventEmitter {
   stop() {
     this.stopped = true;
     clearInterval(this.autoTimer);
+    clearInterval(this.scheduleTimer);
     this.worker?.kill();
   }
 
@@ -292,6 +327,7 @@ export default class Lights extends EventEmitter {
       if (isOn && !wasOn && !((this.switchedOn.get(msg.id) ?? 0) > Date.now())) this.#auto([msg.id], AUTO_ON_FADE);
       this.emit('change', this.view());
     }
+    if (msg.event === 'state' && msg.online) this.#schedule([msg.id]);
     if (msg.event === 'ip' && this.devices.has(msg.id)) this.#rememberIp(msg.id, msg.ip);
   }
 
@@ -331,6 +367,7 @@ export default class Lights extends EventEmitter {
       } else {
         for (const k of ['power', 'current', 'voltage', 'energy']) if (state[k] !== undefined) out[k] = state[k];
       }
+      out.schedule = conf.schedule ?? null;
       return out;
     });
     return {
@@ -338,6 +375,7 @@ export default class Lights extends EventEmitter {
       rooms: this.config.rooms.map((r) => ({ ...r, devices: devices.filter((d) => d.room === r.id).map((d) => d.id) })),
       scenes: this.config.scenes.map(({ id, name }) => ({ id, name })),
       auto: this.#look(), // what AUTO looks like now
+      sun: this.#sun(),
     };
   }
 
@@ -448,7 +486,7 @@ export default class Lights extends EventEmitter {
   }
 
   /** A device's name and room. */
-  configure(id, { name, room }) {
+  configure(id, { name, room, schedule }) {
     const conf = this.config.devices[id];
     if (!conf) throw Object.assign(new Error('No such light'), { status: 404 });
     if (name !== undefined) {
@@ -458,6 +496,13 @@ export default class Lights extends EventEmitter {
     if (room !== undefined) {
       if (room !== null && !this.config.rooms.some((r) => r.id === room)) throw badRequest('No such room');
       conf.room = room;
+    }
+    if (schedule !== undefined) {
+      if (schedule !== null && schedule !== 'sun') throw badRequest("schedule must be 'sun' or null");
+      if (schedule) conf.schedule = schedule;
+      else delete conf.schedule;
+      this.scheduled.delete(id);
+      this.#schedule([id]); // takes effect now
     }
     this.#save();
     this.emit('change', this.view());

@@ -59,7 +59,7 @@ const reels = new Reels({
   instagram, playback, controls, log,
 });
 const party = new Party({ log });
-const lights = new Lights({ config, log });
+const lights = new Lights({ config, log, getPlace: () => settings.get().weatherPlace });
 
 function lanAddress() {
   const all = Object.values(os.networkInterfaces()).flat()

@@ -3,6 +3,7 @@ import {
 } from '/shared/theme.js';
 import { LANGUAGES, translator } from '/shared/i18n.js';
 import { createGames, playerToken } from '/games.js';
+import { createLights } from '/lights.js';
 
 const $ = (id) => document.getElementById(id);
 const SOURCE_LABEL = { youtube: 'YouTube', twitch: 'Twitch', instagram: 'Instagram' };
@@ -81,6 +82,7 @@ function connect() {
     renderInstagram();
   });
   es.addEventListener('party', (e) => games.update(JSON.parse(e.data)));
+  es.addEventListener('lights', (e) => lights.update(JSON.parse(e.data)));
 }
 
 function setConnected(on) {
@@ -457,6 +459,7 @@ function applyLanguage(lang) {
   renderRecent();
   renderInstagram();
   games.render();
+  lights.render();
 }
 
 function renderSettings() {
@@ -548,9 +551,11 @@ function route() {
   const section = location.hash === '#instagram' ? $('instagram') : null;
   const settings = location.hash === '#settings' || !!section;
   const gamesView = location.hash === '#games';
-  $('remote').hidden = settings || gamesView;
+  const lightsView = location.hash === '#lights';
+  $('remote').hidden = settings || gamesView || lightsView;
   $('settings').hidden = !settings;
   $('games').hidden = !gamesView;
+  $('lights').hidden = !lightsView;
   if (section) section.scrollIntoView();
   else window.scrollTo(0, 0);
 }
@@ -558,6 +563,7 @@ function route() {
 // ---------- Start ----------
 
 const games = createGames({ api, getTr: () => tr, reconnect: connect });
+const lights = createLights({ api, getTr: () => tr });
 buildSettings();
 bindRemote();
 bindInstagram();

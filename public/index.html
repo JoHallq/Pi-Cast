@@ -24,6 +24,9 @@
     <div class="wordmark" aria-label="pi-cast">pi<span class="accent">·</span>cast</div>
     <div class="top-right">
       <span class="pill" id="tv-pill"><span class="led" aria-hidden="true"></span><span id="tv-name">pi-cast</span></span>
+      <a class="icon-btn" href="#lights" aria-label="Lights" data-i18n-aria="lights">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>
+      </a>
       <a class="icon-btn" href="#games" aria-label="Games" data-i18n-aria="games">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 4.8 6.4l-1 3.4a2.3 2.3 0 0 1-4 .7L15 15.5H9l-1.8 2a2.3 2.3 0 0 1-4-.7l-1-3.4A5 5 0 0 1 7 7z"/><path d="M8 10v3M6.5 11.5h3"/><circle cx="16" cy="11" r=".6" fill="currentColor"/><circle cx="17.5" cy="12.8" r=".6" fill="currentColor"/></svg>
       </a>
@@ -228,6 +231,16 @@
     </div>
     <p class="hint" data-i18n="pairingHint">If pi-cast doesn't show up under Cast: in the YouTube app, open Settings → Watch on TV → Enter TV code.</p>
   </section>
+</main>
+
+<main id="lights" class="view" hidden>
+  <header class="top settings-top">
+    <a class="icon-btn back" href="#" aria-label="Back" data-i18n-aria="back">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </a>
+    <h1 data-i18n="lights">Lights</h1>
+  </header>
+  <div class="l-body" id="l-body"></div>
 </main>
 
 <main id="games" class="view" hidden>

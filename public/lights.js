@@ -1,0 +1,145 @@
+// The lights view (#lights): scenes, and per room each light with on/off,
+// AUTO/MANUAL and brightness; plugs with power and the sunset schedule.
+// Live state arrives over SSE ('lights', from src/lights.js view()).
+
+function el(tag, props = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  return e;
+}
+
+/**
+ * `api(method, path, body)` as in app.js; `getTr()` the current translator.
+ * Returns { update(view), render() }.
+ */
+export function createLights({ api, getTr }) {
+  let view = null;
+  // A slider being dragged keeps its value until it's let go.
+  let dragging = null;
+
+  const send = (path, body) => api('POST', path, body).catch(() => {});
+  const swatch = ({ h, s }, brightness) => `hsl(${h} ${Math.max(s, 8)}% ${45 + (100 - s) / 2 * 0.9}% / ${0.35 + brightness / 154})`;
+  const time = (iso) => new Date(iso).toLocaleTimeString(getTr().locale, { hour: '2-digit', minute: '2-digit' });
+
+  function onSwitch(dev) {
+    return el('button', {
+      type: 'button',
+      class: 'switch',
+      'aria-pressed': String(dev.on),
+      'aria-label': dev.name,
+      disabled: !dev.online,
+      onclick: () => send(`/api/lights/device/${dev.id}`, { on: !dev.on, fade: 1 }),
+    }, el('span'));
+  }
+
+  function modeToggle(dev) {
+    const tr = getTr();
+    const btn = (auto) => el('button', {
+      type: 'button',
+      'aria-pressed': String(dev.auto === auto),
+      onclick: () => {
+        if (dev.auto !== auto) send(`/api/lights/device/${dev.id}`, { auto });
+      },
+    }, tr(auto ? 'lightsAuto' : 'lightsManual'));
+    return el('div', { class: 'l-mode', role: 'group' }, btn(true), btn(false));
+  }
+
+  function slider(dev) {
+    const input = el('input', {
+      type: 'range', min: 1, max: 100, value: dev.brightness, 'aria-label': getTr()('lightsBrightness'),
+    });
+    input.addEventListener('input', () => { dragging = dev.id; });
+    input.addEventListener('change', () => {
+      dragging = null;
+      send(`/api/lights/device/${dev.id}`, { brightness: Number(input.value), fade: 1 }); // makes it MANUAL
+    });
+    return input;
+  }
+
+  function bulb(dev) {
+    const tr = getTr();
+    const sub = !dev.online ? tr('lightsOffline') : dev.on ? `${dev.auto ? tr('lightsAuto') : tr('lightsManual')} · ${dev.brightness} %` : tr('lightsOff');
+    const colour = dev.mode === 'colour' ? dev.color : { h: 40, s: Math.round(20 + (100 - dev.temperature) * 0.3) };
+    return el(
+      'div',
+      { class: `l-device${dev.on ? ' on' : ''}${dev.online ? '' : ' gone'}` },
+      el(
+        'div',
+        { class: 'l-head' },
+        el('span', { class: 'l-dot', style: dev.on ? `background: ${swatch(colour, dev.brightness)}` : '' }),
+        el('div', { class: 'l-text' }, el('span', {}, dev.name), el('span', {}, sub)),
+        onSwitch(dev),
+      ),
+      dev.online ? el('div', { class: 'l-controls' }, modeToggle(dev), dev.on ? slider(dev) : null) : null,
+    );
+  }
+
+  function plug(dev) {
+    const tr = getTr();
+    let sub = !dev.online ? tr('lightsOffline') : dev.on ? tr('lightsOn') : tr('lightsOff');
+    if (dev.online && dev.on && dev.power !== undefined) sub += ` · ${dev.power} W`;
+    const sun = view.sun;
+    const sunSwitch = el('button', {
+      type: 'button',
+      class: 'switch',
+      'aria-pressed': String(dev.schedule === 'sun'),
+      'aria-label': tr('lightsSunSchedule'),
+      onclick: () => api('PUT', `/api/lights/device/${dev.id}`, { schedule: dev.schedule === 'sun' ? null : 'sun' }).catch(() => {}),
+    }, el('span'));
+    return el(
+      'div',
+      { class: `l-device${dev.on ? ' on' : ''}${dev.online ? '' : ' gone'}` },
+      el(
+        'div',
+        { class: 'l-head' },
+        el('span', { class: 'l-dot plug', style: dev.on ? 'background: var(--accent)' : '' }),
+        el('div', { class: 'l-text' }, el('span', {}, dev.name), el('span', {}, sub)),
+        onSwitch(dev),
+      ),
+      el(
+        'div',
+        { class: 'l-head l-schedule' },
+        el('div', { class: 'l-text' }, el('span', {}, tr('lightsSunSchedule')), sun ? el('span', {}, tr('lightsSunTimes', { set: time(sun.set), rise: time(sun.rise) })) : el('span', {}, tr('lightsNoPlace'))),
+        sunSwitch,
+      ),
+    );
+  }
+
+  function render() {
+    const root = document.getElementById('l-body');
+    if (!root || !view || dragging) return;
+    const tr = getTr();
+    const scenes = el('div', { class: 'l-scenes' }, ...view.scenes.map((s) => el('button', {
+      type: 'button', class: 'ghost-btn', onclick: () => send(`/api/scene/${s.id}`),
+    }, s.name)));
+    const byId = new Map(view.devices.map((d) => [d.id, d]));
+    const groups = view.rooms.filter((r) => r.devices.length).map((r) => ({ name: r.name, devices: r.devices.map((id) => byId.get(id)) }));
+    const loose = view.devices.filter((d) => !d.room || !view.rooms.some((r) => r.id === d.room));
+    if (loose.length) groups.push({ name: tr('lightsOtherRoom'), devices: loose });
+    const sections = groups.map((g) => el(
+      'section',
+      { class: 'group' },
+      el('h2', { class: 'section-label' }, g.name),
+      el('div', { class: 'list' }, ...g.devices.map((d) => (d.kind === 'bulb' ? bulb(d) : plug(d)))),
+    ));
+    root.replaceChildren(
+      view.devices.length ? scenes : el('p', { class: 'hint' }, tr('lightsNone')),
+      ...sections,
+      el('p', { class: 'hint' }, tr('lightsAutoHint')),
+    );
+  }
+
+  return {
+    update(next) {
+      view = next;
+      render();
+    },
+    render,
+  };
+}

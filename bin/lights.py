@@ -284,6 +284,16 @@ class Device(threading.Thread):
             self.apply({**look, 'on': True})
             return cmd
         if then:
+            # Wait out the bulb's own smoothing of the last step first: switched off
+            # during it, the bulb stays lit at the last step's look (dim red at the end
+            # of an AUTO fade) while it reports off (tested 2026-12-13).
+            try:
+                cmd = self.commands.get(timeout=SETTLE)
+            except queue.Empty:
+                cmd = None
+            if cmd:
+                self.apply({**look, 'on': True})
+                return cmd
             self.send(then)
         if final:
             self.state.update(final)

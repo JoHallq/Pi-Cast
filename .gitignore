@@ -4,3 +4,4 @@ data/
 config.json
 mpv-scripts/
 assets/sounds/startup.*
+__pycache__/
