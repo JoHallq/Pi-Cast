@@ -140,7 +140,7 @@ export default class Playback extends EventEmitter {
    * resuming after the overlays changed flashed black, changing the speed doesn't.
    */
   async #holdSpeed() {
-    await this.mpv.set('speed', ['panel', 'airplay', 'radio'].some((r) => this.holds.has(r)) ? 0.01 : 1);
+    await this.mpv.set('speed', ['panel', 'airplay', 'radio', 'youtube'].some((r) => this.holds.has(r)) ? 0.01 : 1);
   }
 
   /** Holds the backdrop still while any `reason` holds it. */

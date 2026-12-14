@@ -17,6 +17,9 @@ import TwitchLive from './twitchLive.js';
 import YoutubeLive from './youtubeLive.js';
 import YtComments from './ytComments.js';
 import Radio from './radio.js';
+import YouTube from './youtube.js';
+import YtBrowser from './ytBrowser.js';
+import QuickMenu from './quickMenu.js';
 import Lights from './lights.js';
 import HomeKit from './homekit.js';
 import Presence from './presence.js';
@@ -101,7 +104,7 @@ function pushStatus() {
   }, 150);
 }
 events.setSnapshot((player) => ({
-  status: getStatus(), settings: settings.get(), recent: recent.list(), instagram: instagram.state, party: party.viewFor(player),
+  status: getStatus(), settings: settings.get(), recent: recent.list(), instagram: instagram.state, youtube: youtube.state, party: party.viewFor(player),
   lights: lightsView(),
 }));
 // A fade or a scene changes several lights at once.
@@ -220,6 +223,14 @@ mpv.on('property', (name, value) => {
   if (name === 'pause' && value) ytComments.close();
 });
 const radio = new Radio({ settings, playback, sounds, log });
+// The YouTube browser with the user's Google login (docs/YOUTUBE-BROWSER.md).
+const youtube = new YouTube({ settings, log });
+const ytBrowser = new YtBrowser({
+  youtube, playback, sounds, log,
+});
+// ⓘ on the Apple TV remote: the favourites and the places (the remote has no colour keys).
+const quickMenu = new QuickMenu({ settings, sounds, run: (id) => quickRun(id) });
+youtube.on('change', (state) => events.send('youtube', state));
 /**
  * The settings panel's power row. A Pi 3 only starts again when its power is
  * reconnected. The toast shows for a moment first; systemd then stops Pi-Cast
@@ -235,7 +246,7 @@ function powerOff() {
 }
 const tv = new Tv({
   mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log,
-  ytComments, radio, remote: `${os.hostname()}.local:${config.webPort}`, powerOff,
+  ytComments, radio, youtube, ytBrowser, quickMenu, remote: `${os.hostname()}.local:${config.webPort}`, powerOff,
 });
 tv.start();
 reels.on('toast', (key, sound) => tv.toast(translator(settings.get().language)(key), { sound }));
@@ -282,11 +293,14 @@ function playShortcut(color) {
 /** A key from the TV remote (or /api/tv/key); returns true if it did something. */
 function remoteKey(key) {
   if (key in KEY_COLORS) {
+    quickMenu.close();
     playShortcut(key);
     return true;
   }
-  // Reels, game night, the radio grid, then the settings panel (and OK on the home screen) come first.
-  if (reels.key(key) || (tv.screen() === 'games' && party.key(key)) || radio.key(key) || tv.key(key)) return true;
+  // The quick menu (ⓘ) takes every key while it's open.
+  if (quickMenu.key(key)) return true;
+  // Reels, game night, the radio grid, the YouTube browser, then the settings panel (and OK on the home screen) come first.
+  if (reels.key(key) || (tv.screen() === 'games' && party.key(key)) || radio.key(key) || ytBrowser.key(key) || tv.key(key)) return true;
   if (tv.screen() === 'airplay' && (key === 'back' || key === 'stop')) {
     airplay.release();
     return true;
@@ -301,6 +315,10 @@ function remoteKey(key) {
   }
   if (key === 'left' && tv.screen() === 'home') {
     radio.open();
+    return true;
+  }
+  if (key === 'right' && tv.screen() === 'home') {
+    ytBrowser.open();
     return true;
   }
   const screen = tv.screen();
@@ -366,13 +384,30 @@ presence.on('arrive', ({ first }) => {
 });
 
 // --- pi-cast as a TV in Apple Home (src/homekit.js) ---
-const HOME_INPUTS = { home: 1, radio: 2, games: 3, reels: 4 };
-/** Back to the home screen: closes Reels, game night and the radio grid, and stops what plays. */
+const HOME_INPUTS = {
+  home: 1, radio: 2, games: 3, reels: 4, youtube: 5,
+};
+/** Back to the home screen: closes Reels, game night, the radio grid and the YouTube browser, and stops what plays. */
 function goHome() {
+  quickMenu.close();
   if (reels.active) reels.close();
   if (party.active) party.close();
   if (radio.active) radio.close();
+  if (ytBrowser.active) ytBrowser.close();
   if (playback.source) controls.stop().catch((e) => log.warn('stopping failed:', e.message));
+}
+/** A place from the quick menu or Apple Home's inputs, from wherever the TV is. */
+function openPlace(id) {
+  goHome();
+  if (id === 'radio') radio.open();
+  if (id === 'games') party.open();
+  if (id === 'youtube') ytBrowser.open();
+  if (id === 'reels') reels.open().catch((e) => log.warn('opening Reels failed:', e.message));
+}
+/** The quick menu's tiles: a favourite plays, a place opens. */
+function quickRun(id) {
+  if (id in KEY_COLORS) playShortcut(id);
+  else openPlace(id);
 }
 Object.assign(homeTv, {
   name: 'Fernseher',
@@ -381,6 +416,7 @@ Object.assign(homeTv, {
     { id: HOME_INPUTS.radio, name: 'Radio' },
     { id: HOME_INPUTS.games, name: 'Spieleabend' },
     { id: HOME_INPUTS.reels, name: 'Instagram Reels' },
+    { id: HOME_INPUTS.youtube, name: 'YouTube' },
   ],
   // The TV's own power over CEC; without CEC, whether pi-cast is in standby.
   power: () => (settings.get().cecEnabled && cec.power ? cec.power === 'on' : !playback.standby),
@@ -394,15 +430,15 @@ Object.assign(homeTv, {
     if (screen === 'radio' || screen === 'radioList') return HOME_INPUTS.radio;
     if (screen === 'games') return HOME_INPUTS.games;
     if (screen === 'reels') return HOME_INPUTS.reels;
+    if (screen === 'youtube') return HOME_INPUTS.youtube;
     return HOME_INPUTS.home;
   },
   setInput(id) {
     if (settings.get().cecEnabled) cec.switchInput(); // picking an input means watching
     if (id === homeTv.input()) return;
-    goHome();
-    if (id === HOME_INPUTS.radio) radio.open();
-    if (id === HOME_INPUTS.games) party.open();
-    if (id === HOME_INPUTS.reels) reels.open().catch((e) => log.warn('opening Reels failed:', e.message));
+    const place = Object.keys(HOME_INPUTS).find((k) => HOME_INPUTS[k] === id);
+    if (place === 'home') goHome();
+    else if (place) openPlace(place);
   },
   key: (key) => remoteKey(key),
   volume(step) {
@@ -420,7 +456,7 @@ const homeTvChanged = () => {
     homeTv.emit('change');
   }, 200);
 };
-for (const source of [playback, radio, party, reels]) source.on('change', homeTvChanged);
+for (const source of [playback, radio, party, reels, ytBrowser]) source.on('change', homeTvChanged);
 cec.on('power', homeTvChanged);
 mpv.on('property', (name) => {
   if (name === 'mute') homeTvChanged();
@@ -470,13 +506,14 @@ function startWorkers() {
   lights.start();
   presence.start();
   homekit?.start();
+  youtube.start();
 }
 playback.once('backdrop', startWorkers);
 setTimeout(startWorkers, 30000).unref();
 await cast.start(settings.get().deviceName);
 
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);

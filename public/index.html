@@ -82,6 +82,16 @@
     </div>
   </form>
 
+  <form class="play-link" id="yt-search-form">
+    <label for="yt-query" class="section-label" data-i18n="ytCard">YouTube</label>
+    <div class="row">
+      <input id="yt-query" type="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="Search on YouTube" data-i18n-placeholder="ytSearchPlaceholder">
+      <button type="submit" class="accent-btn" aria-label="Search" data-i18n-aria="ytSearchPlaceholder">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+    </div>
+  </form>
+
   <section class="recent" aria-labelledby="recent-heading">
     <h2 class="section-label" id="recent-heading" data-i18n="recent">Recent</h2>
     <ul id="recent-list"></ul>
@@ -170,6 +180,24 @@
     </form>
     <div class="list" id="radio-results" hidden></div>
     <p class="hint" data-i18n="radioHint">On the TV: ◀ on the home screen.</p>
+  </section>
+
+  <section class="group" id="youtube">
+    <h2 class="section-label" data-i18n="ytCard">YouTube</h2>
+    <div class="list" id="yt-pending" hidden>
+      <div class="row-item yt-code-row">
+        <span id="yt-code-hint"></span>
+        <strong class="mono yt-code" id="yt-code"></strong>
+      </div>
+    </div>
+    <div class="list">
+      <div class="row-item">
+        <span id="yt-state"></span>
+        <button type="button" class="text-btn accent" id="yt-login" data-i18n="ytSignIn">Sign in</button>
+        <button type="button" class="text-btn" id="yt-logout" data-i18n="ytSignOut" hidden>Sign out</button>
+      </div>
+    </div>
+    <p class="hint" data-i18n="ytWarning">pi-cast signs in like a TV app.</p>
   </section>
 
   <section class="group" id="instagram">

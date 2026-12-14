@@ -9,7 +9,7 @@ const ICON_SIZES = [180, 192, 512];
 
 /** Web app + JSON API. Live state goes out over SSE at /api/events. */
 export default function createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -97,6 +97,19 @@ export default function createWebServer({
   }));
   app.post('/api/instagram/code', action(({ code }) => instagram.code(typeof code === 'string' ? code : null)));
   app.post('/api/instagram/logout', action(() => instagram.logout()));
+
+  // YouTube with the user's Google account (the browser on the TV). The login
+  // is a device code entered at google.com/device; the state also arrives over SSE ('youtube').
+  app.get('/api/youtube', (req, res) => res.json(youtube.state));
+  app.post('/api/youtube/login', action(() => youtube.login()));
+  app.post('/api/youtube/logout', action(() => youtube.logout()));
+  // Opens the browser on the TV with the results first. Also for an iOS Shortcut (dictation).
+  app.post('/api/youtube/search', action(({ q }) => {
+    const query = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    if (!query) throw badRequest('q required');
+    if (playback.source) return controls.stop().then(() => ytBrowser.find(query));
+    return ytBrowser.find(query);
+  }));
 
   // Weather place: looked up by name; an empty name hides the weather.
   app.post('/api/weather/place', action(async ({ query }) => {

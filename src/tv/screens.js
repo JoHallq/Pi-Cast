@@ -1,4 +1,4 @@
-import { STATION_COLORS, themeFor } from '../shared/theme.js';
+import { ON_ACCENT, STATION_COLORS, themeFor } from '../shared/theme.js';
 import { LANGUAGES, translator } from '../shared/i18n.js';
 import {
   text, span, paint, rect, circle, shape, arcBand, polygon, escape, fit, textWidth, qrShape,
@@ -210,8 +210,8 @@ function keyHints(t, keys, instagram) {
     }
     x += 48;
   }
-  // On the right: what ◀, ▲ and ▼ open.
-  const opens = [['◀', t.tr('homeRadio')], instagram && ['▲', t.tr('homeInstagram')], ['▼', t.tr('homeGames')]].filter(Boolean);
+  // On the right: what ◀, ▲, ▶ and ▼ open.
+  const opens = [['◀', t.tr('homeRadio')], instagram && ['▲', t.tr('homeInstagram')], ['▶', t.tr('homeYoutube')], ['▼', t.tr('homeGames')]].filter(Boolean);
   events.push(text(opens.map(([k, label]) => `{${paint(t.text)}}${k} {${paint(t.muted)}}${escape(label)}`).join('      '), {
     x: W - PAD_X, y, an: 6, px: 30, weight: 600, color: t.text,
   }));
@@ -835,4 +835,231 @@ export function radio(t, { station, song, paused: isPaused }) {
   });
   events.push(...keyRow(t, [['◀ ▶', t.tr('radioSwitch')], ['▲ ▼', t.tr('radioVolume')]], t.tr('radioStops')));
   return events;
+}
+
+// --- YouTube browser (docs/YOUTUBE-BROWSER.md, design C) ---
+
+/**
+ * Where the grid's thumbnails go: four columns, two rows on screen. The
+ * thumbnails are overlay-add bitmaps, one per row (tv.js), which mpv draws
+ * above every ASS layer, so nothing here is drawn over them.
+ */
+export const YT_GRID = {
+  cols: 4, rows: 2, x: PAD_X, top: 188, thumbW: 384, thumbH: 216, gapX: 56, rowH: 408, radius: 22,
+};
+YT_GRID.width = YT_GRID.cols * YT_GRID.thumbW + (YT_GRID.cols - 1) * YT_GRID.gapX;
+const YT_CARD = { pad: 16, h: 392 };
+
+/** Lines of at most `maxW` px, measured in the font; the last ends in … if cut. */
+function wrapMeasured(s, px, maxW, maxLines, weight = 400) {
+  const width = (x) => measure(x, px, { weight }) ?? textWidth(x, px, 0.56);
+  const lines = [];
+  let cur = '';
+  for (const word of s.split(' ')) {
+    const next = cur ? `${cur} ${word}` : word;
+    if (width(next) <= maxW) cur = next;
+    else {
+      if (cur) lines.push(cur);
+      cur = word;
+    }
+  }
+  if (cur) lines.push(cur);
+  const cut = (s) => {
+    let l = s;
+    while (l && width(`${l}…`) > maxW) l = l.slice(0, -1);
+    return `${l.trimEnd()}…`;
+  };
+  if (lines.length > maxLines) {
+    const last = lines.slice(maxLines - 1).join(' ');
+    lines.length = maxLines - 1;
+    lines.push(cut(last));
+  }
+  // A single word wider than the line.
+  return lines.map((l) => (width(l) > maxW ? cut(l) : l));
+}
+
+/** The first row of the browser's grid on screen, for `focus`. */
+export const ytFirstRow = (focus) => Math.max(0, Math.floor(focus / YT_GRID.cols) - 1);
+
+/** "Channel · vor 2 Tagen · 12:34" (LIVE for live streams) in `maxW` px; the channel is shortened first. */
+function ytMeta(item, px, maxW) {
+  const tail = (item.live ? ['LIVE'] : [item.published, item.duration]).filter(Boolean).join(' · ');
+  const channel = plain(item.channel ?? '');
+  if (!channel) return fit(tail, px, maxW);
+  if (!tail) return fit(channel, px, maxW);
+  const tailW = measure(` · ${tail}`, px) ?? textWidth(` · ${tail}`, px, 0.56);
+  const room = maxW - tailW;
+  if (room < 80) return fit(`${channel} · ${tail}`, px, maxW);
+  let ch = channel;
+  while (ch.length > 1 && (measure(ch, px) ?? textWidth(ch, px, 0.56)) > room) ch = ch.slice(0, -2);
+  return `${ch === channel ? ch : `${ch.trimEnd()}…`} · ${tail}`;
+}
+
+/**
+ * The browser: the lists as pills at the top, the focused one filled with the
+ * accent (outlined while the grid has the focus), and a 4×2 grid of cards.
+ * `tabs` = [{ label, on }], `onTabs`, `items` (the whole list), `focus`,
+ * `loading`, `error`.
+ */
+export function ytBrowser(t, {
+  now, clock24, tabs, onTabs, items, focus, loading, error,
+}) {
+  const c = clockParts(now, clock24, t.tr.locale);
+  const events = [
+    text('YouTube', { x: PAD_X, y: 96, an: 4, px: 44, weight: 600, color: t.text }),
+    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 96, an: 6, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+  ];
+  let x = PAD_X + (measure('YouTube', 44, { weight: 600 }) ?? 260) + 56;
+  for (const tab of tabs) {
+    const label = fit(plain(tab.label), 30, 420);
+    const w = (measure(label, 30, { weight: 600 }) ?? textWidth(label, 30, 0.6)) + 64;
+    if (tab.on) {
+      events.push(rect(x, 64, w, 64, onTabs
+        ? { color: t.accent, radius: 32 }
+        : { color: t.accent, opacity: 0.16, radius: 32, border: 3, borderColor: t.accent }));
+    } else {
+      events.push(rect(x, 64, w, 64, { color: '#FFFFFF', opacity: 0.06, radius: 32 }));
+    }
+    events.push(text(escape(label), {
+      x: x + w / 2, y: 96, an: 5, px: 30, weight: 600, color: tab.on ? (onTabs ? ON_ACCENT : t.text) : t.muted,
+    }));
+    x += w + 16;
+  }
+  const hints = onTabs
+    ? [['◀ ▶', t.tr('ytKeySwitch')], ['▼', t.tr('ytKeyVideos')], [t.tr('reelsKeyBack'), t.tr('reelsKeyHome')]]
+    : [['OK', t.tr('ytKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('ytKeyMove')], [t.tr('reelsKeyBack'), t.tr('ytKeyLists')]];
+  events.push(...keyRow(t, hints, t.tr('ytSearchHint')));
+
+  const g = YT_GRID;
+  if (!items.length) {
+    // Placeholder cards while loading; a message otherwise.
+    if (loading) {
+      for (let i = 0; i < g.cols * g.rows; i++) {
+        const cx = g.x + (i % g.cols) * (g.thumbW + g.gapX);
+        const cy = g.top + Math.floor(i / g.cols) * g.rowH;
+        events.push(
+          rect(cx, cy, g.thumbW, g.thumbH, { color: '#FFFFFF', opacity: 0.06, radius: g.radius }),
+          rect(cx, cy + g.thumbH + 26, g.thumbW * 0.8, 22, { color: '#FFFFFF', opacity: 0.05, radius: 11 }),
+          rect(cx, cy + g.thumbH + 64, g.thumbW * 0.5, 18, { color: '#FFFFFF', opacity: 0.04, radius: 9 }),
+        );
+      }
+    } else {
+      events.push(text(escape(t.tr(error ? 'ytError' : 'ytEmpty')), { x: W / 2, y: H / 2, an: 5, px: 39, color: t.muted }));
+    }
+    return events;
+  }
+  const first = ytFirstRow(focus);
+  items.slice(first * g.cols, (first + g.rows) * g.cols).forEach((item, n) => {
+    const i = first * g.cols + n;
+    const cx = g.x + (n % g.cols) * (g.thumbW + g.gapX);
+    const cy = g.top + Math.floor(n / g.cols) * g.rowH;
+    const focused = i === focus && !onTabs;
+    const { pad, h } = YT_CARD;
+    events.push(rect(cx - pad, cy - pad, g.thumbW + 2 * pad, h, { color: '#FFFFFF', opacity: focused ? 0.13 : 0.05, radius: 36 }));
+    if (focused) events.push(rect(cx - pad, cy - pad, g.thumbW + 2 * pad, h, { color: t.accent, opacity: 0, radius: 36, border: 4, borderColor: t.accent }));
+    const lines = wrapMeasured(plain(item.title), 28, g.thumbW, 2, 600);
+    events.push(
+      text(lines.map(escape).join('\\N'), { x: cx, y: cy + g.thumbH + 18, px: 28, weight: 600, color: t.text }),
+      text(escape(ytMeta(item, 22, g.thumbW)), {
+        x: cx, y: cy + g.thumbH + 18 + 2 * 43 + 6, px: 22, color: item.live ? LIVE_RED : t.muted,
+      }),
+    );
+  });
+  if (error) events.push(text(escape(t.tr('ytError')), { x: W - PAD_X, y: H - 64 - 44, an: 3, px: 24, color: t.muted }));
+  return events;
+}
+
+/**
+ * Signing in: a glass card with the steps, the code (big, in the accent) and
+ * a QR code for the address. `pending` = { code, url } or null while the code
+ * is fetched; `error` = 'expired' | 'loginFailed' | null.
+ */
+export function ytLogin(t, {
+  now, clock24, pending, error, qr,
+}) {
+  const c = clockParts(now, clock24, t.tr.locale);
+  const titleW = measure('YouTube', 64, { weight: 600 }) ?? textWidth('YouTube', 64, 0.6);
+  const events = [
+    text('YouTube', { x: PAD_X, y: 136, an: 1, px: 64, weight: 600, color: t.text }),
+    text(escape(t.tr('ytNotSignedIn')), { x: PAD_X + titleW + 24, y: 132, an: 1, px: 30, color: t.muted }),
+    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 132, an: 3, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+    ...keyRow(t, [[t.tr('reelsKeyBack'), t.tr('reelsKeyHome')]], t.tr('ytLoginWebHint')),
+  ];
+  const cw = 1240;
+  const ch = 620;
+  const cx = (W - cw) / 2;
+  const cy = 240;
+  const lx = cx + 80;
+  events.push(
+    rect(cx, cy, cw, ch, { color: t.glass, radius: 60, border: 3, borderColor: t.line }),
+    text(escape(t.tr('ytLoginTitle')), { x: lx, y: cy + 80, px: 54, weight: 600, color: t.text }),
+    text(escape(t.tr(error === 'expired' ? 'ytLoginExpired' : 'ytLoginSub')), { x: lx, y: cy + 160, px: 30, color: error === 'expired' ? t.accent : t.muted }),
+  );
+  if (!pending) {
+    const msg = error === 'loginFailed' ? 'ytLoginFailed' : 'ytLoginWait';
+    events.push(text(escape(t.tr(msg)), { x: lx, y: cy + 300, px: 39, color: t.text }));
+    return events;
+  }
+  const url = pending.url.replace(/^https?:\/\/(www\.)?/, '');
+  if (qr) {
+    const cell = 9;
+    events.push(...qrTile(t, qr, cx + cw - 72 - (qr.length + 4) * cell, cy + 96, cell).events);
+  }
+  const [before, after] = t.tr('ytLoginStep1', { url: '\u0000' }).split('\u0000');
+  events.push(
+    text(`{${paint(t.accent)}}1  {${paint(t.text)}}${escape(before)}{\\b600}${escape(url)}{\\b400}${escape(after ?? '')}`, { x: lx, y: cy + 250, px: 34, color: t.text }),
+    text(`{${paint(t.accent)}}2  {${paint(t.text)}}${escape(t.tr('ytLoginStep2'))}`, { x: lx, y: cy + 310, px: 34, color: t.text }),
+    text(escape(pending.code), { x: lx, y: cy + 380, px: 96, font: 'JetBrains Mono', weight: 600, spacing: 6, color: t.accent }),
+    text(escape(t.tr('ytLoginNote')), { x: lx, y: cy + ch - 80, px: 26, color: t.muted }),
+  );
+  return events;
+}
+
+// --- Quick menu (ⓘ, design Q2) ---
+
+/**
+ * A bar of tiles at the bottom: the four favourites (a dot in the key's
+ * colour; dimmed if unset), then YouTube, Radio, game night and Reels (the
+ * arrow that opens each on the home screen). The focused tile's name and
+ * what it is show above the bar. `items` from QuickMenu.items().
+ */
+export function quickMenu(t, { items, focus }) {
+  const ICONS = { youtube: '▶', radio: '◀', games: '▼', reels: '▲' };
+  const NAMES = { youtube: 'quickYoutube', radio: 'quickRadio', games: 'quickGames', reels: 'quickReels' };
+  const KEY_NAMES = { red: 'keyRed', green: 'keyGreen', yellow: 'keyYellow', blue: 'keyBlue' };
+  const tw = 196;
+  const gap = 20;
+  const total = items.length * tw + (items.length - 1) * gap;
+  const x0 = (W - total) / 2;
+  const y = H - 84 - tw - 20;
+  const events = [rect(x0 - 32, y - 32, total + 64, tw + 64, { color: t.glass, radius: 64, border: 3, borderColor: t.line })];
+  const label = (item) => (item.color ? item.name ?? t.tr(KEY_NAMES[item.id]) : t.tr(NAMES[item.id]));
+  items.forEach((item, i) => {
+    const x = x0 + i * (tw + gap);
+    const focused = i === focus;
+    const unset = item.color && !item.url;
+    events.push(rect(x, y, tw, tw, { color: '#FFFFFF', opacity: focused ? 0.14 : 0.05, radius: 40 }));
+    if (focused) events.push(rect(x - 8, y - 8, tw + 16, tw + 16, { color: t.accent, opacity: 0, radius: 48, border: 4, borderColor: t.accent }));
+    if (item.color) events.push(circle(x + tw / 2, y + 74, 30, { color: item.color, opacity: unset ? 0.35 : 1 }));
+    else events.push(text(ICONS[item.id], { x: x + tw / 2, y: y + 74, an: 5, px: 48, font: 'DejaVu Sans', color: t.text }));
+    events.push(text(escape(fit(plain(label(item)), 28, tw - 24)), {
+      x: x + tw / 2, y: y + tw - 44, an: 5, px: 28, weight: 600, color: unset ? t.muted : t.text,
+    }));
+  });
+  const item = items[focus];
+  if (item) {
+    const sub = item.color ? (item.url ? SOURCE[sourceKind(item.url)] ?? t.tr('link') : t.tr('quickUnset')) : '';
+    events.push(text(`${escape(plain(label(item)))}${sub ? `  {${paint(t.muted)}}${escape(sub)}` : ''}`, {
+      x: W / 2, y: y - 76, an: 5, px: 34, weight: 600, color: t.text,
+    }));
+  }
+  return events;
+}
+
+/** 'youtube' | 'twitch' | 'instagram' | null, from a favourite's link. */
+function sourceKind(url) {
+  if (/youtu\.?be/.test(url)) return 'youtube';
+  if (/twitch\.tv/.test(url)) return 'twitch';
+  if (/instagram\.com/.test(url)) return 'instagram';
+  return null;
 }

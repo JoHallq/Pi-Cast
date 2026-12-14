@@ -32,6 +32,8 @@ const REMOTE_KEYS = {
   [Characteristic.RemoteKey.PLAY_PAUSE]: 'playpause',
   [Characteristic.RemoteKey.REWIND]: 'rewind',
   [Characteristic.RemoteKey.FAST_FORWARD]: 'fastforward',
+  // ⓘ: opens the quick menu with the favourites (the remote has no colour keys).
+  [Characteristic.RemoteKey.INFORMATION]: 'info',
 };
 
 const toMired = (t) => Math.round(MIRED_WARM - (t / 100) * (MIRED_WARM - MIRED_COLD));
@@ -199,6 +201,7 @@ export default class HomeKit extends EventEmitter {
     input.onGet(() => tv.input()).onSet((v) => { tv.setInput(v); });
     t.getCharacteristic(Characteristic.RemoteKey).onSet((v) => {
       const key = REMOTE_KEYS[v];
+      this.log[key ? 'debug' : 'info'](`homekit: remote key ${v} -> ${key ?? 'unmapped'}`);
       if (key) tv.key(key);
     });
     for (const { id, name: inputName, home } of tv.inputs) {

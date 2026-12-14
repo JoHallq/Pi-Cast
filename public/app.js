@@ -19,6 +19,7 @@ const state = {
   draggingVolume: false,
   recent: [],
   instagram: null,
+  youtube: null,
 };
 
 // ---------- API ----------
@@ -109,6 +110,10 @@ function connect() {
     // A login that just failed.
     if (before?.busy && !state.instagram.busy && state.instagram.error) toast(tr(`igErr_${state.instagram.error}`));
     renderInstagram();
+  });
+  es.addEventListener('youtube', (e) => {
+    state.youtube = JSON.parse(e.data);
+    renderYoutube();
   });
   es.addEventListener('party', (e) => games.update(JSON.parse(e.data)));
   es.addEventListener('lights', (e) => lights.update(JSON.parse(e.data)));
@@ -487,6 +492,7 @@ function applyLanguage(lang) {
   renderStatus();
   renderRecent();
   renderInstagram();
+  renderYoutube();
   games.render();
   lights.render();
 }
@@ -573,6 +579,39 @@ function bindInstagram() {
   $('ig-logout').addEventListener('click', () => post('/api/instagram/logout'));
 }
 
+// ---------- YouTube ----------
+
+function renderYoutube() {
+  const yt = state.youtube;
+  if (!yt) return;
+  const pending = yt.pending && yt.pending.expiresAt > Date.now() ? yt.pending : null;
+  $('yt-pending').hidden = !pending || yt.loggedIn;
+  if (pending) {
+    $('yt-code-hint').textContent = tr('ytCodeHint', { url: pending.url.replace(/^https?:\/\/(www\.)?/, '') });
+    $('yt-code').textContent = pending.code;
+  }
+  $('yt-state').textContent = tr(yt.loggedIn ? 'ytSignedIn' : yt.error === 'expired' ? 'ytLoginExpired' : 'ytSignedOut');
+  $('yt-login').hidden = yt.loggedIn || !!pending;
+  $('yt-logout').hidden = !yt.loggedIn;
+}
+
+function bindYoutube() {
+  $('yt-login').addEventListener('click', () => post('/api/youtube/login'));
+  $('yt-logout').addEventListener('click', () => post('/api/youtube/logout'));
+  $('yt-search-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('yt-query');
+    const q = input.value.trim();
+    if (!q) return;
+    input.blur();
+    try {
+      await api('POST', '/api/youtube/search', { q });
+      input.value = '';
+      toast(tr('ytSearchSent'));
+    } catch { /* toast shown */ }
+  });
+}
+
 // ---------- Navigation ----------
 
 // #instagram (the TV's QR code for logging in) is a section of the settings.
@@ -596,6 +635,7 @@ const lights = createLights({ api, toast, getTr: () => tr });
 buildSettings();
 bindRemote();
 bindInstagram();
+bindYoutube();
 window.addEventListener('hashchange', route);
 route();
 connect();

@@ -450,3 +450,7 @@ button.busy::after {
 }
 .l-qr { width: 168px; margin: 4px auto 14px; padding: 12px; border-radius: 12px; background: #fff; color: #000; }
 .l-qr svg { display: block; width: 100%; height: auto; }
+
+/* YouTube sign-in: the device code to enter at google.com/device. */
+.yt-code-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+.yt-code { font-size: 26px; letter-spacing: 0.12em; color: var(--accent); user-select: all; }

@@ -168,6 +168,33 @@ const stations = [
 ];
 const swatches = Object.entries(ACCENTS).map(([id, a]) => ({ id, hex: a.hex, selected: id === 'violet' }));
 
+// The YouTube browser: sample videos (titles from real feeds, with emoji and long words).
+const ytItems = [
+  { id: 'VAk-uyM8c0U', title: 'Das wahnsinnigste Bauprojekt der Geschichte', channel: 'Dinge Erklärt – Kurzgesagt', published: 'vor 5 Tagen', duration: '12:28' },
+  { id: 'l-Mv8z48X_w', title: '🤯😱Wir MÜSSEN den VERLORENEN BITCOIN finden! - So ein GEILES NEUES GAME! | Trymacs', channel: 'Trymacs', published: 'vor 1 Tag', duration: '56:07', progress: 0.1 },
+  { id: 'GNmuCy3jJ5Y', title: 'WELTRAUM: Astronomen offenbaren, was unseren Augen verborgen bleibt – mit Ulrich Walter | SPACETIME', channel: 'WELT Space', published: 'vor 4 Tagen', duration: '50:01' },
+  { id: 'rFZHOHl-L8A', title: 'lofi hip hop radio 📚 beats to relax/study to', channel: 'Lofi Girl', live: true },
+  { id: 'ajLPm75-zB4', title: 'Mission Lucy und das Geheimnis der Jupiter-Trojaner | Doku HD Reupload | ARTE', channel: 'ARTEde', published: 'vor 4 Monaten', duration: '55:32', progress: 0.91 },
+  { id: 'Jz2Miqpf5h4', title: 'Donaudampfschifffahrtsgesellschaftskapitänsmütze', channel: 'Trymacs', published: 'vor 2 Stunden', duration: '29:44' },
+  { id: 'oRgN9I8vp4k', title: 'Kurz', channel: 'Dinge Erklärt – Kurzgesagt', published: 'vor 5 Jahren', duration: '12:43' },
+  { id: 'jIzLfKx07WE', title: 'Saturn V - Die Mondrakete - Doku Deutsch 2018 HD', channel: 'Dokumentation Deutsch', published: 'vor 8 Jahren', duration: '1:51:52' },
+  { id: 'd2adswPcp0E', title: 'Was passiert mit einem Raumschiff nach 1000 Jahren?', channel: 'Späte Wissenschaft', published: 'vor 1 Monat', duration: '1:33:00' },
+];
+const ytTabs = (t, on, search) => [
+  ...(search ? [{ label: t.tr('ytTabSearch', { query: search }), on: on === 'search' }] : []),
+  { label: t.tr('ytTabHome'), on: on === 'home' }, { label: t.tr('ytTabSubs'), on: on === 'subs' }, { label: t.tr('ytTabHistory'), on: on === 'history' },
+];
+const yt = (t, over) => screens.ytBrowser(t, {
+  now, clock24: true, tabs: ytTabs(t, 'home'), onTabs: false, items: ytItems, focus: 1, loading: false, error: false, ...over,
+});
+const quickItems = [
+  { id: 'red', color: '#FF5D5D', name: 'Trymacs', url: 'https://www.twitch.tv/trymacs' },
+  { id: 'green', color: '#4BE3B0', name: 'BigSpin', url: 'https://www.twitch.tv/bigspincr' },
+  { id: 'yellow', color: '#FFC247', name: 'lofi', url: 'https://www.youtube.com/live/rFZHOHl-L8A' },
+  { id: 'blue', color: '#6FA8FF' },
+  { id: 'youtube' }, { id: 'radio' }, { id: 'games' }, { id: 'reels' },
+];
+
 export const scenes = {
   comment: {
     settings: de, video: true,
@@ -337,4 +364,37 @@ export const scenes = {
   'games-chess-material-en': { settings: base, layers: (t) => [gameScreens.games(t, chessMaterialView, gamesQr)] },
   'games-chess-mate': { settings: de, layers: (t) => [gameScreens.games(t, chessMateView, gamesQr)] },
   'games-eins-won': { settings: de, layers: (t) => [gameScreens.games(t, einsOverView, gamesQr)] },
+  youtube: { settings: de, layers: (t) => [yt(t)] },
+  'youtube-scrolled-search': {
+    settings: { ...de, accent: 'coral' },
+    layers: (t) => [yt(t, { tabs: ytTabs(t, 'search', 'Raumfahrt Doku über die Mondlandung'), focus: 6 })],
+  },
+  'youtube-tabs-en': { settings: base, layers: (t) => [yt(t, { tabs: ytTabs(t, 'subs'), onTabs: true })] },
+  'youtube-loading': { settings: de, layers: (t) => [yt(t, { items: [], loading: true })] },
+  'youtube-error+toast': {
+    settings: de,
+    layers: (t) => [yt(t, { items: [], error: true }), screens.toast(t, toastText, null, { top: true })],
+  },
+  'youtube-login': {
+    settings: de,
+    layers: (t) => [screens.ytLogin(t, {
+      now, clock24: true, pending: { code: 'RLV-GXT-TGDG', url: 'https://www.google.com/device' }, error: null, qr: qrModules('https://www.google.com/device'),
+    })],
+  },
+  'youtube-login-wait-expired': {
+    settings: de,
+    layers: (t) => [screens.ytLogin(t, { now, clock24: true, pending: null, error: 'expired', qr: null })],
+  },
+  'quick-menu': {
+    settings: de,
+    layers: (t) => [screens.home(t, { ...homeState, panelOpen: true }), screens.quickMenu(t, { items: quickItems, focus: 0 })],
+  },
+  'quick-menu-unset-en': {
+    settings: base,
+    layers: (t) => [screens.home(t, { ...homeState, panelOpen: true }), screens.quickMenu(t, { items: quickItems, focus: 3 })],
+  },
+  'quick-menu-over-video': {
+    settings: de, video: true,
+    layers: (t) => [screens.quickMenu(t, { items: quickItems, focus: 4 })],
+  },
 };

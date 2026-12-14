@@ -3,6 +3,7 @@ import { ACCENTS, KEY_COLORS } from '../shared/theme.js';
 import { LANGUAGES } from '../shared/i18n.js';
 import { networkStatus } from '../network.js';
 import { coverBgra, thumbnailBgra } from './thumbnail.js';
+import { rowBgra } from './ytThumbs.js';
 import { backgroundClip, backgroundPng } from './background.js';
 import * as screens from './screens.js';
 import * as gameScreens from './games.js';
@@ -21,6 +22,8 @@ const LAYERS = {
   toast: { id: 6, z: 9 },
 };
 const THUMB_OVERLAY = 0;
+// The YouTube browser's thumbnails: one overlay-add bitmap per grid row.
+const ROW_OVERLAYS = [1, 2];
 const qrModules = (url) => {
   const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
   return Array.from({ length: modules.size }, (_, r) => Array.from({ length: modules.size }, (_, c) => !!modules.get(r, c)));
@@ -49,11 +52,11 @@ const HISTORY = 30;
 export default class Tv {
   constructor({
     mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
-    ytComments, radio,
+    ytComments, radio, youtube, ytBrowser, quickMenu,
   }) {
     Object.assign(this, {
       mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
-      ytComments, radio,
+      ytComments, radio, youtube, ytBrowser, quickMenu,
     });
     this.cover = { image: null, want: null }; // AirPlay's cover: the image and its bitmap
     this.sent = {};
@@ -65,6 +68,9 @@ export default class Tv {
     this.message = null; // { text, until }
     this.net = null;
     this.thumb = { want: null, shown: null }; // { file, x, y, w, h }
+    // The browser's row bitmaps: ready files by row key, and what each overlay shows.
+    this.rows = { files: new Map(), shown: [null, null] };
+    this.loginQr = { url: null, qr: null };
     this.timer = null;
     this.scheduled = false;
     this.backdropKey = null;
@@ -82,6 +88,8 @@ export default class Tv {
       // A (re)started mpv has no overlays.
       this.sent = {};
       this.thumb.shown = null;
+      this.rows.shown = [null, null];
+      this.osdScale = null;
       this.render();
     });
     mpv.on('property', (name, value) => {
@@ -104,7 +112,7 @@ export default class Tv {
     cast.on('change', () => this.render());
     this.reels.on('change', () => this.render());
     this.party.on('change', () => this.render());
-    for (const m of [this.ytComments, this.radio]) m.on('change', () => this.render());
+    for (const m of [this.ytComments, this.radio, this.ytBrowser, this.quickMenu, this.youtube]) m.on('change', () => this.render());
     this.weather.on('change', () => this.render());
     this.twitchLive.on('change', () => this.render());
     this.youtubeLive.on('change', () => this.render());
@@ -125,7 +133,7 @@ export default class Tv {
     this.render();
   }
 
-  /** 'home' | 'loading' | 'buffering' | 'playing' | 'paused' | 'reels' | 'games' | 'radioList' | 'radio' | 'airplay' */
+  /** 'home' | 'loading' | 'buffering' | 'playing' | 'paused' | 'reels' | 'games' | 'radioList' | 'radio' | 'youtube' | 'airplay' */
   screen() {
     const p = this.mpv.props;
     const { source, loading, background } = this.playback;
@@ -133,6 +141,7 @@ export default class Tv {
     // Game night stays open under a video and comes back after it; AirPlay music plays on under it.
     if (!source && this.party.active) return 'games';
     if (!source && this.radio.active) return 'radioList';
+    if (!source && this.ytBrowser.active) return 'youtube';
     if (!source) return this.airplay.state.active ? 'airplay' : 'home';
     if (p['idle-active'] || background.showing || loading) return 'loading';
     if (source.kind === 'radio') return 'radio'; // paused and buffering show on it too
@@ -334,12 +343,13 @@ export default class Tv {
 
     // The home screen's backdrop is mpv's own background color: a full-screen
     // overlay would take half of the Pi 3's overlay texture (see screens.js).
-    await this.#setBackground(onHome || ['loading', 'reels', 'games', 'radioList', 'radio', 'airplay'].includes(screen) ? t.bg : '#000000');
+    await this.#setBackground(onHome || ['loading', 'reels', 'games', 'radioList', 'radio', 'youtube', 'airplay'].includes(screen) ? t.bg : '#000000');
     this.#updateBackdrop();
     // AirPlay's progress redraws every second, so its backdrop holds still like the panel's;
     // the radio grid redraws on every key, like the panel.
     if (screen === 'airplay') this.playback.holdBackground('airplay', true);
     if (screen === 'radioList') this.playback.holdBackground('radio', true);
+    if (screen === 'youtube') this.playback.holdBackground('youtube', true);
 
     const comments = this.ytComments.open && screen === 'playing';
 
@@ -359,7 +369,7 @@ export default class Tv {
         qr: this.qr,
         deviceName: s.deviceName,
         loading: screen === 'loading' ? { ...status, sender } : null,
-        panelOpen: this.panel.open,
+        panelOpen: this.panel.open || this.quickMenu.open,
         weather: this.weather.data,
         keys: Object.entries(KEY_COLORS).filter(([color]) => s.shortcuts[color]).map(([color, hex]) => ({
           hex, name: s.shortcuts[color].name, live: this.twitchLive.isLive(s.shortcuts[color].url) || this.youtubeLive.isLive(s.shortcuts[color].url),
@@ -382,6 +392,34 @@ export default class Tv {
       layers.home = screens.radioGrid(t, {
         now: new Date(now), clock24: s.clock24, stations: this.radio.stations, focus: this.radio.focus,
       });
+    }
+    let rowWants = [];
+    if (screen === 'youtube') {
+      const b = this.ytBrowser;
+      if (!this.youtube.state.loggedIn && b.tab !== 'search') {
+        const pending = this.youtube.state.pending;
+        if (pending && this.loginQr.url !== pending.url) this.loginQr = { url: pending.url, qr: qrModules(pending.url) };
+        layers.home = screens.ytLogin(t, {
+          now: new Date(now), clock24: s.clock24, pending, error: this.youtube.state.error, qr: pending ? this.loginQr.qr : null,
+        });
+      } else {
+        const list = b.list();
+        const focus = b.focus[b.tab] ?? 0;
+        layers.home = screens.ytBrowser(t, {
+          now: new Date(now),
+          clock24: s.clock24,
+          tabs: b.tabs.map((id) => ({
+            on: id === b.tab,
+            label: id === 'search' ? t.tr('ytTabSearch', { query: b.search.query }) : t.tr({ home: 'ytTabHome', subs: 'ytTabSubs', history: 'ytTabHistory' }[id]),
+          })),
+          onTabs: b.onTabs,
+          items: list.items,
+          focus,
+          loading: list.loading,
+          error: list.error,
+        });
+        rowWants = this.#rowWants(list.items, focus, t.accent);
+      }
     }
     if (screen === 'radio') {
       const index = this.radio.playingIndex();
@@ -414,7 +452,8 @@ export default class Tv {
         pulse: Math.max(0, pulse),
       });
     }
-    if (this.panel.open) {
+    if (this.quickMenu.open) layers.panel = screens.quickMenu(t, { items: this.quickMenu.items(), focus: this.quickMenu.focus });
+    else if (this.panel.open) {
       const ids = Object.keys(ACCENTS);
       if (s.accent === 'custom') ids.push('custom');
       layers.panel = screens.settingsPanel(t, {
@@ -429,8 +468,8 @@ export default class Tv {
     // The home screen's key hints, game night's boards and the timeline fill the bottom, so toasts go to the top there
     // (not over the settings panel's title).
     if (this.message) layers.toast = screens.toast(t, this.message.text, this.message.dot, {
-      top: (onHome && !this.panel.open) || ['games', 'radioList', 'radio'].includes(screen) || timeline || comments,
-      narrow: onHome && !this.panel.open,
+      top: (onHome && !this.panel.open) || ['games', 'radioList', 'radio', 'youtube'].includes(screen) || timeline || comments || this.quickMenu.open,
+      narrow: onHome && !this.panel.open && !this.quickMenu.open,
     });
 
     for (const [name, events] of Object.entries(layers)) {
@@ -443,10 +482,12 @@ export default class Tv {
       if (!this.panel.open) this.playback.holdBackground('panel', false);
       if (this.screen() !== 'airplay') this.playback.holdBackground('airplay', false);
       if (this.screen() !== 'radioList') this.playback.holdBackground('radio', false);
+      if (this.screen() !== 'youtube') this.playback.holdBackground('youtube', false);
     };
     if ((!this.panel.open && this.playback.holds.has('panel'))
       || (screen !== 'airplay' && this.playback.holds.has('airplay'))
-      || (screen !== 'radioList' && this.playback.holds.has('radio'))) {
+      || (screen !== 'radioList' && this.playback.holds.has('radio'))
+      || (screen !== 'youtube' && this.playback.holds.has('youtube'))) {
       this.unholdTimer = setTimeout(unhold, UNHOLD_MS);
     }
     // Reels: the dots sit in the middle, where the next Reel will be.
@@ -458,6 +499,8 @@ export default class Tv {
     const thumb = screen === 'airplay' ? this.cover.want
       : this.card && fade(this.card.until) >= 1 ? this.thumb.want : null;
     await this.#showThumbnail(thumb);
+    // The quick menu's bar would sit under the second row's bitmap.
+    await this.#showRows(this.quickMenu.open ? [] : rowWants);
 
     // Wake up again for fades and expiries.
     const deadlines = [this.card?.until, this.timeline?.until, this.sender?.until, this.message?.until].filter(Boolean);
@@ -551,11 +594,67 @@ export default class Tv {
     }
   }
 
+  /**
+   * The browser's two visible rows as bitmaps to show: [{ file, x, y, w, h }]
+   * for the rows that are ready. Rows not ready yet (and the next row, so
+   * scrolling down finds it ready) are made in the background.
+   */
+  #rowWants(items, focus, accent) {
+    const g = screens.YT_GRID;
+    const first = screens.ytFirstRow(focus);
+    if (this.osdScale == null) {
+      this.mpv.get('osd-height').then((h) => {
+        this.osdScale = (h || screens.H) / screens.H;
+        this.render();
+      }).catch(() => { this.osdScale = 1; });
+      return [];
+    }
+    const s = this.osdScale;
+    const opts = {
+      w: Math.round(g.thumbW * s), h: Math.round(g.thumbH * s), gap: Math.round(g.gapX * s), r: Math.round(g.radius * s), cols: g.cols, accent,
+    };
+    const wants = [];
+    for (let r = 0; r <= g.rows; r++) {
+      const row = items.slice((first + r) * g.cols, (first + r + 1) * g.cols).map(({ id, progress }) => ({ id, progress }));
+      if (!row.length) continue;
+      const key = JSON.stringify([row, opts]);
+      const file = this.rows.files.get(key);
+      if (!file) {
+        rowBgra(row, opts).then((f) => {
+          this.rows.files.set(key, f);
+          if (this.rows.files.size > 40) this.rows.files.delete(this.rows.files.keys().next().value);
+          this.render();
+        }).catch((e) => this.log.debug('YouTube thumbnails failed:', e.message));
+      } else if (r < g.rows) {
+        const width = g.cols * opts.w + (g.cols - 1) * opts.gap;
+        wants[r] = {
+          file, x: Math.round(g.x * s), y: Math.round((g.top + r * g.rowH) * s), w: width, h: opts.h,
+        };
+      }
+    }
+    return wants;
+  }
+
+  async #showRows(wants) {
+    for (const [i, id] of ROW_OVERLAYS.entries()) {
+      const want = wants[i] ?? null;
+      const shown = this.rows.shown[i];
+      if (shown?.file === want?.file && shown?.y === want?.y) continue;
+      try {
+        if (want) await this.mpv.command('overlay-add', id, want.x, want.y, want.file, 0, 'bgra', want.w, want.h, want.w * 4);
+        else await this.mpv.command('overlay-remove', id);
+        this.rows.shown[i] = want;
+      } catch (e) {
+        this.log.debug('row overlay failed:', e.message);
+      }
+    }
+  }
+
   #tickClock() {
     const now = new Date();
     const wait = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50;
     setTimeout(() => {
-      if (['home', 'airplay', 'radioList'].includes(this.screen())) this.render();
+      if (['home', 'airplay', 'radioList', 'youtube'].includes(this.screen())) this.render();
       this.#tickClock();
     }, wait);
   }
