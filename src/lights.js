@@ -63,6 +63,10 @@ const ARRIVE_ROOM = 'flur';
 // Coming home at any time of day: the scheduled lights (fairy lights) come on for
 // this long; after it their schedule decides again (still on after dark, else off).
 const ARRIVE_ON = 30 * 60 * 1000;
+// "onWith" (§4): a light that comes on after dark when another device comes
+// online, e.g. the room's ceiling lamp with the desk lamp on the PC's outlet. A
+// device offline for less than this was a Wi-Fi drop, not switched on.
+const ON_WITH_OFFLINE = 2 * 60 * 1000;
 
 /**
  * The next alarm from what the phone sends: '07:30' or '7:30 AM' (the next time
@@ -220,6 +224,8 @@ export default class Lights extends EventEmitter {
     this.scheduled = new Map(); // id -> what its schedule last wanted (on or off)
     this.wakeStarted = { at: null, ids: new Set() }; // bulbs whose wake-up fade was sent
     this.welcomeUntil = 0; // until when the scheduled lights stay on after coming home
+    this.wasDark = undefined; // for "onWith": whether it was dark at the last check
+    this.offlineSince = new Map(); // id -> when it went offline
     this.worker = null;
     this.ready = false;
     this.stopped = false;
@@ -274,8 +280,12 @@ export default class Lights extends EventEmitter {
       if (old) {
         this.log.info(`lights: ${dev.tuyaName} was paired again (${old[0]} -> ${dev.id}), keeping its room`);
         delete known[old[0]];
+        for (const c of Object.values(known)) if (c.onWith === old[0]) c.onWith = dev.id;
       }
-      known[dev.id] = { name: old?.[1].name ?? dev.tuyaName, room: old?.[1].room ?? null, tuyaName: dev.tuyaName };
+      // Its settings (schedule, onWith, mode) come along too.
+      known[dev.id] = {
+        ...old?.[1], name: old?.[1].name ?? dev.tuyaName, room: old?.[1].room ?? null, tuyaName: dev.tuyaName,
+      };
       changed = true;
     }
     return changed;
@@ -297,7 +307,10 @@ export default class Lights extends EventEmitter {
     this.#spawn();
     this.autoTimer = setInterval(() => this.#auto(), AUTO_EVERY);
     this.autoTimer.unref();
-    this.scheduleTimer = setInterval(() => this.#schedule(), SCHEDULE_EVERY);
+    this.scheduleTimer = setInterval(() => {
+      this.#schedule();
+      this.#onWithAtDusk();
+    }, SCHEDULE_EVERY);
     this.scheduleTimer.unref();
     this.wakeTimer = setInterval(() => this.#wake(), WAKE_EVERY);
     this.wakeTimer.unref();
@@ -319,7 +332,7 @@ export default class Lights extends EventEmitter {
   #schedule(ids = this.devices.keys()) {
     if (!this.ready) return;
     const place = this.getPlace();
-    const dark = !!place && isDark(new Date(), place.lat, place.lon);
+    const dark = this.#darkNow();
     const welcome = Date.now() < this.welcomeUntil;
     if (!place && !welcome && !this.scheduled.size) return;
     const want = (dark || welcome) && this.isHome();
@@ -336,8 +349,62 @@ export default class Lights extends EventEmitter {
     }
   }
 
+  /**
+   * "onWith": a device with `"onWith": "<trigger id>"` in data/lights.json comes
+   * on when the trigger comes online after dark (sunset to sunrise, someone
+   * home), or when it gets dark while the trigger is online; at sunrise it goes
+   * off. The trigger going offline changes nothing; switched off by hand it
+   * stays off until the next such moment.
+   */
+  #onWith(trigger, why) {
+    for (const [id, conf] of Object.entries(this.config.devices)) {
+      if (conf.onWith !== trigger || !this.devices.has(id)) continue;
+      const { online, state = {} } = this.states.get(id) ?? {};
+      if (!online || state.on) continue;
+      this.log.info(`lights: ${this.#name(id)} on (${why})`);
+      this.setDevice(id, { on: true, fade: 1 });
+    }
+  }
+
+  #darkNow() {
+    const place = this.getPlace();
+    return !!place && isDark(new Date(), place.lat, place.lon);
+  }
+
+  /**
+   * Sunset: each "onWith" trigger that's online then switches its lights on.
+   * Sunrise: the "onWith" lights go off, like the fairy lights (not while the
+   * wake-up light runs in them).
+   */
+  #onWithAtDusk() {
+    if (!this.ready) return;
+    const dark = this.#darkNow();
+    const was = this.wasDark;
+    this.wasDark = dark;
+    if (!dark && was === true) {
+      for (const [id, conf] of Object.entries(this.config.devices)) {
+        const { online, state = {} } = this.states.get(id) ?? {};
+        if (!conf.onWith || !this.devices.has(id) || !online || !state.on || this.#waking(id)) continue;
+        this.log.info(`lights: ${this.#name(id)} off (sunrise)`);
+        this.setDevice(id, { on: false, fade: 3 });
+      }
+      return;
+    }
+    const dusk = dark && was === false; // not at the start: a restart isn't sunset
+    if (!dusk || !this.isHome()) return;
+    const triggers = new Set(Object.values(this.config.devices).map((c) => c.onWith).filter(Boolean));
+    for (const t of triggers) if (this.states.get(t)?.online) this.#onWith(t, `sunset, ${this.#name(t)} is on`);
+  }
+
   #isAuto(id) {
     return this.devices.get(id)?.kind === 'bulb' && this.config.devices[id]?.mode !== 'manual';
+  }
+
+  /** Whether the wake-up light runs in this bulb now (its rise or its hold). */
+  #waking(id) {
+    const wake = this.config.wake;
+    return !!wake && !this.config.wakeOff && this.config.devices[id]?.room === wake.room
+      && !!wakeLook(Date.now(), Date.parse(wake.at));
   }
 
   /** The AUTO look now, for a bulb (its wake-up light, if it's on) or in general. */
@@ -496,7 +563,9 @@ export default class Lights extends EventEmitter {
     proc.on('exit', (code, signal) => {
       if (this.worker === proc) this.worker = null;
       this.ready = false;
-      for (const s of this.states.values()) s.online = false;
+      // Forgotten, not offline: the new worker's first reports aren't devices coming online ("onWith").
+      this.states.clear();
+      this.offlineSince.clear();
       this.emit('change', this.view());
       if (this.stopped) return;
       this.log.warn(`lights worker exited (code ${code}, signal ${signal}), restarting in ${this.restartDelay / 1000}s`);
@@ -543,6 +612,11 @@ export default class Lights extends EventEmitter {
       const before = this.states.get(msg.id);
       this.states.set(msg.id, { online: msg.online, state: msg.state });
       if (before?.online !== msg.online) this.log.info(`lights: ${this.#name(msg.id)} ${msg.online ? 'online' : 'offline'}`);
+      if (!msg.online && before?.online !== false) this.offlineSince.set(msg.id, Date.now());
+      // Came online (not the first report after a start, not back from a short Wi-Fi drop).
+      const cameOnline = before && !before.online && msg.online
+        && Date.now() - (this.offlineSince.get(msg.id) ?? 0) >= ON_WITH_OFFLINE;
+      if (cameOnline && this.isHome() && this.#darkNow()) this.#onWith(msg.id, `${this.#name(msg.id)} came on`);
       const wasOn = before?.online && before.state?.on;
       const isOn = msg.online && msg.state?.on;
       // Just switched on in the app or at the wall: straight to the time of day.
@@ -590,6 +664,7 @@ export default class Lights extends EventEmitter {
         for (const k of ['power', 'current', 'voltage', 'energy']) if (state[k] !== undefined) out[k] = state[k];
       }
       out.schedule = conf.schedule ?? null;
+      out.onWith = conf.onWith ?? null;
       return out;
     });
     return {
@@ -743,8 +818,10 @@ export default class Lights extends EventEmitter {
     }
   }
 
-  /** A device's name and room. */
-  configure(id, { name, room, schedule }) {
+  /** A device's name, room, schedule and "onWith" trigger (a device id, or null). */
+  configure(id, {
+    name, room, schedule, onWith,
+  }) {
     const conf = this.config.devices[id];
     if (!conf) throw Object.assign(new Error('No such light'), { status: 404 });
     if (name !== undefined) {
@@ -761,6 +838,11 @@ export default class Lights extends EventEmitter {
       else delete conf.schedule;
       this.scheduled.delete(id);
       this.#schedule([id]); // takes effect now
+    }
+    if (onWith !== undefined) {
+      if (onWith !== null && (!this.config.devices[onWith] || onWith === id)) throw badRequest('onWith must be another device id or null');
+      if (onWith) conf.onWith = onWith;
+      else delete conf.onWith;
     }
     this.#save();
     this.emit('change', this.view());

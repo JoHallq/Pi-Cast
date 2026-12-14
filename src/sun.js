@@ -33,6 +33,6 @@ export function sunTimes(date, lat, lon) {
 /** Whether the sun is down at `date`. */
 export function isDark(date, lat, lon) {
   const t = sunTimes(date, lat, lon);
-  if (!t) return Math.abs(lat) > 0 && (date.getMonth() + 3) % 12 >= 6 === lat > 0; // polar: winter = dark
+  if (!t) return Math.abs(lat) > 0 && (date.getMonth() + 3) % 12 < 6 === lat > 0; // polar: winter (Oct-Mar in the north) = dark
   return date < t.rise || date >= t.set;
 }
