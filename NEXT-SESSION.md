@@ -54,6 +54,9 @@ This note is tracked so it's on every machine the user works from (PC and laptop
 
 ## Open work (ask which)
 
+- **YouTube browser on the TV** (planned with the user on 2026-12-14): `docs/YOUTUBE-BROWSER.md`. With their Google login, usable with the Apple TV remote in Control Center, and a quick menu (ⓘ) for the favourites, because that remote has no colour keys. Start with the login spike.
+- **Sound system on infrared** (2026-12-14): `docs/SMART-HOME.md` §8a. Waits for the IR set the user ordered.
+
 - **Smart home** (planned with the user on 2026-12-08): `docs/SMART-HOME.md`. The first bulb works locally (tested from the PC on 2026-12-11, results in §2.1; key and IP in `data/tuya/` on the PC, they change when the bulb is paired again at home). Fades (DP 28 gradient) and the plug are tested too. Next: build `bin/lights.py` and `src/lights.js`.
 
 - Ideas and bigger items: DESIGN §5 (faster YouTube start, Twitch chat now that power is fixed, party games, profiles, AirPlay mirroring, a smart lamp with a local API).
