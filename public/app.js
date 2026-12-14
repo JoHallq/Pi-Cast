@@ -23,7 +23,34 @@ const state = {
 
 // ---------- API ----------
 
+// A command from a button (or a form's) greys it out with a spinner until the Pi
+// has answered. The lights view does its own (it waits for the light itself),
+// and game night's moves show on the board.
+let pressed = null; // { el, at }: the button just used
+for (const type of ['click', 'submit']) {
+  document.addEventListener(type, (e) => {
+    const c = e.target.closest?.('button, form');
+    pressed = c && !c.closest('#games, #lights') ? { el: c, at: performance.now() } : null;
+  }, true);
+}
+
+/** Marks the control just used as busy; returns what ends it. */
+function busyControl() {
+  const p = pressed;
+  pressed = null;
+  if (!p || performance.now() - p.at > 1000 || !p.el.isConnected) return () => {};
+  const el = p.el.tagName === 'FORM' ? p.el.querySelector('button[type="submit"], button:not([type])') : p.el;
+  if (!el) return () => {};
+  el.classList.add('busy');
+  el.setAttribute('aria-busy', 'true');
+  return () => {
+    el.classList.remove('busy');
+    el.removeAttribute('aria-busy');
+  };
+}
+
 async function api(method, path, body) {
+  const done = method === 'GET' ? () => {} : busyControl();
   try {
     const headers = body ? { 'Content-Type': 'application/json' } : {};
     if (playerToken()) headers['X-Player'] = playerToken(); // game night
@@ -38,6 +65,8 @@ async function api(method, path, body) {
   } catch (e) {
     toast(e.message === 'Failed to fetch' ? tr('cantReach') : e.message);
     throw e;
+  } finally {
+    done();
   }
 }
 const post = (path, body) => api('POST', path, body).catch(() => {});
@@ -563,7 +592,7 @@ function route() {
 // ---------- Start ----------
 
 const games = createGames({ api, getTr: () => tr, reconnect: connect });
-const lights = createLights({ api, getTr: () => tr });
+const lights = createLights({ api, toast, getTr: () => tr });
 buildSettings();
 bindRemote();
 bindInstagram();

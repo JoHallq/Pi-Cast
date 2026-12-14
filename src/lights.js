@@ -60,6 +60,9 @@ const WAKE_ROOM = 'zimmer';
 const WAKE_EVERY = 20 * 1000;
 // Coming home after dark (§4): this room's bulbs come on. `arriveRoom` in data/lights.json changes it.
 const ARRIVE_ROOM = 'flur';
+// Coming home at any time of day: the scheduled lights (fairy lights) come on for
+// this long; after it their schedule decides again (still on after dark, else off).
+const ARRIVE_ON = 30 * 60 * 1000;
 
 /**
  * The next alarm from what the phone sends: '07:30' or '7:30 AM' (the next time
@@ -216,6 +219,7 @@ export default class Lights extends EventEmitter {
     this.isHome = isHome;
     this.scheduled = new Map(); // id -> what its schedule last wanted (on or off)
     this.wakeStarted = { at: null, ids: new Set() }; // bulbs whose wake-up fade was sent
+    this.welcomeUntil = 0; // until when the scheduled lights stay on after coming home
     this.worker = null;
     this.ready = false;
     this.stopped = false;
@@ -232,6 +236,7 @@ export default class Lights extends EventEmitter {
       scenes: config?.scenes ?? DEFAULT_SCENES,
       daylight: Array.isArray(config?.daylight) ? config.daylight : undefined, // a curve of our own
       wake: config?.wake ?? undefined, // { at: ISO time, room }
+      wakeOff: config?.wakeOff === true ? true : undefined, // the wake-up light switched off: alarms are kept, nothing lights up
       arriveRoom: config?.arriveRoom ?? undefined,
     };
     this.devices.clear();
@@ -307,22 +312,26 @@ export default class Lights extends EventEmitter {
 
   /**
    * Devices on a schedule ("sun": on from sunset to sunrise, while someone's
-   * home). Acts when what the schedule wants changes (and once at the start), so
-   * switching one by hand in between holds until the next sunset, sunrise,
-   * arrival or leaving.
+   * home; and for ARRIVE_ON after coming home, whatever the time). Acts when
+   * what the schedule wants changes (and once at the start), so switching one by
+   * hand in between holds until the next sunset, sunrise, arrival or leaving.
    */
   #schedule(ids = this.devices.keys()) {
     if (!this.ready) return;
     const place = this.getPlace();
-    if (!place) return;
-    const dark = isDark(new Date(), place.lat, place.lon);
-    const want = dark && this.isHome();
+    const dark = !!place && isDark(new Date(), place.lat, place.lon);
+    const welcome = Date.now() < this.welcomeUntil;
+    if (!place && !welcome && !this.scheduled.size) return;
+    const want = (dark || welcome) && this.isHome();
     for (const id of ids) {
       if (this.config.devices[id]?.schedule !== 'sun' || !this.states.get(id)?.online) continue;
       if (this.scheduled.get(id) === want) continue;
+      const was = this.scheduled.get(id);
       this.scheduled.set(id, want);
       if (this.states.get(id)?.state?.on === want) continue;
-      this.log.info(`lights: ${this.#name(id)} ${want ? 'on (dark, someone home)' : dark ? 'off (nobody home)' : 'off (sunrise)'}`);
+      const why = want ? (dark ? 'on (dark, someone home)' : 'on (came home, for 30 min)')
+        : !this.isHome() ? 'off (nobody home)' : was && Date.now() - this.welcomeUntil < 2 * SCHEDULE_EVERY ? 'off (30 min after coming home)' : 'off (sunrise)';
+      this.log.info(`lights: ${this.#name(id)} ${why}`);
       this.setDevice(id, { on: want, fade: 3 });
     }
   }
@@ -334,7 +343,7 @@ export default class Lights extends EventEmitter {
   /** The AUTO look now, for a bulb (its wake-up light, if it's on) or in general. */
   #look(id) {
     const wake = this.config.wake;
-    if (id && wake && this.config.devices[id]?.room === wake.room) {
+    if (id && wake && !this.config.wakeOff && this.config.devices[id]?.room === wake.room) {
       const look = wakeLook(Date.now(), Date.parse(wake.at));
       if (look) return look;
     }
@@ -354,7 +363,7 @@ export default class Lights extends EventEmitter {
     if (!wake || !this.ready) return;
     const at = Date.parse(wake.at);
     const now = Date.now();
-    if (!this.isHome() && now < at + WAKE_HOLD) return; // nobody to wake
+    if ((this.config.wakeOff || !this.isHome()) && now < at + WAKE_HOLD) return; // switched off, or nobody to wake
     if (now >= at + WAKE_HOLD) {
       delete this.config.wake;
       this.#save();
@@ -387,11 +396,20 @@ export default class Lights extends EventEmitter {
   /**
    * The alarm for the wake-up light, from the phone's evening shortcut:
    * { time: '07:30' } (or several, one per line) or { times: [...] } (the next one
-   * counts; null or [] clears it), and optionally { room }.
+   * counts; null or [] clears it), and optionally { room }. { enabled: false }
+   * switches the wake-up light off (alarms still arrive and are kept, nothing
+   * lights up), { enabled: true } on again; on its own or with a time.
    */
-  setWake({ time, times, room = this.config.wake?.room ?? WAKE_ROOM } = {}) {
+  setWake({
+    time, times, enabled, room = this.config.wake?.room ?? WAKE_ROOM,
+  } = {}) {
+    if (enabled !== undefined) {
+      if (typeof enabled !== 'boolean') throw badRequest('enabled must be true or false');
+      this.#setWakeEnabled(enabled);
+      if (time === undefined && times === undefined) return { ok: true, wake: this.#wakeView(), enabled };
+    }
     if (!this.config.rooms.some((r) => r.id === room)) throw badRequest('No such room');
-    if (time === undefined && times === undefined) throw badRequest("Send { time: '07:30' }, or { time: null } to clear");
+    if (time === undefined && times === undefined) throw badRequest("Send { time: '07:30' }, or { time: null } to clear, or { enabled: true/false }");
     // Only null (or []) clears: an empty time is a shortcut whose variable came out empty.
     let list = times !== undefined ? times : time === null ? [] : [time];
     // Several times in one text (one per line, as a shortcut joins a list): each counts.
@@ -417,14 +435,35 @@ export default class Lights extends EventEmitter {
     }
     this.#wake(); // an alarm less than half an hour away starts now
     this.emit('change', this.view());
-    return { ok: true, wake: this.#wakeView() };
+    return { ok: true, wake: this.#wakeView(), enabled: !this.config.wakeOff };
+  }
+
+  /**
+   * The wake-up light on or off (web app, Apple Home, POST /api/wake { enabled }).
+   * Switched off while it runs, the room's bulbs keep their light and go back to AUTO's day curve.
+   */
+  #setWakeEnabled(on) {
+    if (!this.config.wakeOff === on) return;
+    if (on) delete this.config.wakeOff;
+    else this.config.wakeOff = true;
+    const running = [...this.wakeStarted.ids];
+    this.wakeStarted = { at: null, ids: new Set() };
+    this.log.info(`lights: wake-up light ${on ? 'on' : 'off'}`);
+    if (!on && running.length) {
+      // Its long fade is cut short: to the day curve's look instead.
+      for (const id of running) this.busy.delete(id);
+      this.#auto(running, AUTO_ON_FADE);
+    }
+    this.#save();
+    this.#wake(); // switched on in the half hour before the alarm: starts now
+    this.emit('change', this.view());
   }
 
   #wakeView() {
     const wake = this.config.wake;
     if (!wake) return null;
     const at = Date.parse(wake.at);
-    return { at: wake.at, room: wake.room, active: Date.now() >= at - WAKE_LEAD };
+    return { at: wake.at, room: wake.room, active: !this.config.wakeOff && Date.now() >= at - WAKE_LEAD };
   }
 
   /** Brings every bulb in AUTO that's on to the time of day's look. */
@@ -560,6 +599,7 @@ export default class Lights extends EventEmitter {
       auto: this.#look(), // what AUTO looks like now
       sun: this.#sun(),
       wake: this.#wakeView(),
+      wakeEnabled: !this.config.wakeOff,
     };
   }
 
@@ -669,8 +709,9 @@ export default class Lights extends EventEmitter {
     return { ok: true, devices: plan.size };
   }
 
-  /** The last one left (src/presence.js): every light off. */
-  allOff() {
+  /** The last one left (src/presence.js), or POST /api/off: every light off. */
+  allOff(why = 'nobody home') {
+    this.welcomeUntil = 0;
     if (!this.ready) return { ok: false };
     let n = 0;
     for (const id of this.devices.keys()) {
@@ -679,15 +720,17 @@ export default class Lights extends EventEmitter {
       this.setDevice(id, { on: false, fade: 2 });
       n++;
     }
-    this.log.info(`lights: nobody home, ${n} off`);
+    this.log.info(`lights: ${why}, ${n} off`);
     return { ok: true, devices: n };
   }
 
   /**
-   * The first one home: the schedules apply again (the fairy lights come on if
-   * it's dark), and after dark the arrival room's bulbs come on, in AUTO.
+   * The first one home: the scheduled lights (fairy lights) come on for half an
+   * hour whatever the time, then their schedule decides (on after dark, else
+   * off); after dark the arrival room's bulbs come on too, in AUTO.
    */
   arrived(room = this.config.arriveRoom ?? ARRIVE_ROOM) {
+    this.welcomeUntil = Date.now() + ARRIVE_ON;
     if (!this.ready) return;
     this.#schedule();
     const place = this.getPlace();

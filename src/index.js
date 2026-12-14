@@ -351,11 +351,15 @@ function setStandby(on) {
 cec.on('power', (power) => setStandby(power === 'standby' && settings.get().cecStandby));
 
 // --- Nobody home: everything off. First one back: the lights' arrival rules. ---
-presence.on('leave', ({ last }) => {
-  if (!last) return;
-  lights.allOff();
-  if (playback.source) controls.stop().catch((e) => log.warn('stopping (nobody home) failed:', e.message));
+/** Every light off, playback stopped, the TV to standby: the last one leaving, or POST /api/off. */
+function everythingOff(why) {
+  const result = lights.allOff(why);
+  if (playback.source) controls.stop().catch((e) => log.warn(`stopping (${why}) failed:`, e.message));
   if (settings.get().cecEnabled) cec.standby();
+  return { ok: true, lights: result.devices ?? 0 };
+}
+presence.on('leave', ({ last }) => {
+  if (last) everythingOff('nobody home');
 });
 presence.on('arrive', ({ first }) => {
   if (first) lights.arrived();
@@ -472,7 +476,7 @@ setTimeout(startWorkers, 30000).unref();
 await cast.start(settings.get().deviceName);
 
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);

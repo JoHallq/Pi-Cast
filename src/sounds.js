@@ -37,6 +37,9 @@ export default class Sounds {
   start() {
     if (this.disabled) return;
     this.mpv.beforeLoad = () => this.#release();
+    this.settings.on('change', (s, changed) => {
+      if (!changed || changed.includes('keepAlive')) this.#tone();
+    });
     for (const emitter of [this.mpv, this.playback, this.airplay]) {
       emitter.on(emitter === this.mpv ? 'property' : 'change', () => this.#update());
     }
@@ -124,6 +127,12 @@ export default class Sounds {
     });
   }
 
+  /** The keep-alive tone (settings.keepAlive) to the helper: it plays instead of silence. */
+  #tone() {
+    const k = this.settings.get().keepAlive;
+    this.#write(k ? `tone ${Math.round(k.hz)} ${(10 ** (k.db / 20)).toFixed(6)}` : 'tone 0 0');
+  }
+
   #write(line) {
     this.proc?.stdin.write(`${line}\n`);
   }
@@ -145,6 +154,7 @@ export default class Sounds {
     proc.stderr.on('data', (d) => this.log.warn('[sounds]', d.toString().trim()));
     proc.stdin.on('error', () => { /* handled on exit */ });
     proc.on('error', (e) => this.log.warn('UI sounds helper failed to start:', e.message));
+    this.#tone();
     proc.on('exit', (code) => {
       this.proc = null;
       this.held = false;

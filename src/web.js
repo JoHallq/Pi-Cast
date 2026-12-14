@@ -9,7 +9,7 @@ const ICON_SIZES = [180, 192, 512];
 
 /** Web app + JSON API. Live state goes out over SSE at /api/events. */
 export default function createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, instagram, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -124,14 +124,16 @@ export default function createWebServer({
   app.post('/api/lights/all', action((body) => lights.setRoom('*', body)));
   app.post('/api/lights/reload', action(() => lights.reload()));
   // The wake-up light, from the phone's evening shortcut: { time: '07:30' } or
-  // { times: [...] } (the next one counts); { time: null } clears it.
-  app.get('/api/wake', (req, res) => res.json({ wake: lights.view().wake }));
+  // { times: [...] } (the next one counts); { time: null } clears it; { enabled } switches it on or off.
+  app.get('/api/wake', (req, res) => res.json({ wake: lights.view().wake, enabled: lights.view().wakeEnabled }));
   app.post('/api/wake', action((body, req) => {
     // What the shortcut sent, as it came: its alarm fields vary with iOS.
     log.info(`wake: ${req.get('content-type') ?? '-'} ${JSON.stringify(body).slice(0, 500)}`);
     return lights.setWake(body);
   }));
   app.post('/api/scene/:id', action((body, req) => lights.scene(req.params.id)));
+  // Everything off, as when the last one leaves: every light, playback, the TV (for a Shortcut).
+  app.post('/api/off', action(() => everythingOff('everything off (/api/off)')));
   // Who's home (src/presence.js). POST /api/presence { person } is the Shortcut's "I'm home".
   app.get('/api/presence', (req, res) => res.json(presence.view()));
   app.post('/api/presence', action(({ person }) => presence.arrived(person)));

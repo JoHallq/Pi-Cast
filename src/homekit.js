@@ -258,7 +258,7 @@ export default class HomeKit extends EventEmitter {
     for (const entry of this.accessories.values()) entry.update(view);
   }
 
-  /** key -> a function making its accessory: each light, each room's Automatik switch, each scene. */
+  /** key -> a function making its accessory: each light, each room's Automatik switch, each scene, the wake-up light. */
   #wanted(view) {
     const wanted = new Map();
     const roomName = (id) => view.rooms.find((r) => r.id === id)?.name;
@@ -273,6 +273,7 @@ export default class HomeKit extends EventEmitter {
       if (bulbs.length) wanted.set(`auto:${room.id}`, () => this.#roomAuto(room.id, cleanName(`${room.name} Automatik`)));
     }
     for (const scene of view.scenes) wanted.set(`scene:${scene.id}`, () => this.#scene(scene.id, cleanName(scene.name)));
+    if (view.devices.some((d) => d.kind === 'bulb')) wanted.set('wake', () => this.#wake('Lichtwecker'));
     return wanted;
   }
 
@@ -383,6 +384,26 @@ export default class HomeKit extends EventEmitter {
         const now = allAuto(view);
         if (now !== last) on.updateValue(now);
         last = now;
+      },
+    };
+  }
+
+  /** The wake-up light on or off (alarms still come from the phone's shortcut). */
+  #wake(name) {
+    const accessory = this.#accessory('wake', name, Categories.SWITCH, 'Lichtwecker');
+    const s = accessory.addService(Service.Switch, name);
+    s.addOptionalCharacteristic(Characteristic.ConfiguredName);
+    s.setCharacteristic(Characteristic.ConfiguredName, name);
+    const on = s.getCharacteristic(Characteristic.On);
+    on.onGet(() => this.lights.view().wakeEnabled).onSet((v) => {
+      this.lights.setWake({ enabled: !!v });
+    });
+    let last = null;
+    return {
+      accessory,
+      update: (view) => {
+        if (view.wakeEnabled !== last) on.updateValue(view.wakeEnabled);
+        last = view.wakeEnabled;
       },
     };
   }

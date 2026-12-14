@@ -58,6 +58,14 @@ const SCHEMA = {
   },
   // Where the home screen's weather is for; null hides it.
   weatherPlace: { def: null, ok: placeOk },
+  // A quiet tone instead of silence while the home screen shows, so a sound system on the TV's
+  // headphone jack that sleeps after 15 min without music (Kenwood M-918DAB) stays on:
+  // null (off) or { hz: 10-20000, db: -90 to -10 (dBFS) }. See src/sounds.js.
+  keepAlive: {
+    def: null,
+    ok: (v) => v === null || (isObject(v) && Number.isFinite(v.hz) && v.hz >= 10 && v.hz <= 20000
+      && Number.isFinite(v.db) && v.db >= -90 && v.db <= -10),
+  },
   deviceName: { def: 'pi-cast', ok: (v) => typeof v === 'string' && v.trim().length > 0 && v.length <= 40 },
   twitchQuality: { def: '720p60', ok: (v) => TWITCH_QUALITIES.includes(v) },
   cecEnabled: { def: true, ok: bool },

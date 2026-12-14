@@ -5,10 +5,12 @@ The Pi's HDMI device can only be opened by one program, and mpv needs it for
 every video. So Pi-Cast tells this helper when it may hold the device (only
 while nothing with sound plays) and when to let go. While it holds it, it
 writes silence between sounds: the TV then keeps its audio input awake and
-doesn't swallow the start of short sounds.
+doesn't swallow the start of short sounds. With `tone`, a quiet sine instead of
+the silence (`tone 0 0`: silence again): it keeps a sound system on the TV's
+headphone jack from going to standby for lack of music.
 
 Talks to the server over stdin/stdout, one line per message:
-  in:  open | close | play <file.wav> | quit
+  in:  open | close | play <file.wav> | tone <hz> <amplitude 0-1> | quit
   out: opened | busy | closed | error <text> (replies to open/close),
        warn <text> (a sound that couldn't be played)
 WAV files must be 48 kHz, 16-bit, stereo (scripts/render-sounds.js makes them).
@@ -16,6 +18,8 @@ Uses libasound through ctypes, so it needs nothing outside the standard library.
 """
 
 import ctypes
+import math
+import struct
 import sys
 import threading
 import wave
@@ -67,6 +71,8 @@ class Player:
         self.running = False
         self.sound = b''  # what's left of the sound playing now
         self.cache = {}
+        self.idle = SILENCE * 100  # one second of what plays between sounds
+        self.idle_pos = 0
 
     def open(self):
         if self.pcm:
@@ -112,13 +118,31 @@ class Player:
         with self.lock:
             self.sound = data  # a new sound cuts off the previous one
 
+    def tone(self, hz, amplitude):
+        """One second of a sine at a whole number of Hz loops without a click."""
+        hz = round(hz)
+        if hz <= 0 or amplitude <= 0:
+            idle = SILENCE * 100
+        else:
+            peak = min(amplitude, 1) * 32767
+            samples = (round(peak * math.sin(2 * math.pi * hz * i / RATE)) for i in range(RATE))
+            idle = b''.join(struct.pack('<hh', v, v) for v in samples)
+        with self.lock:
+            self.idle = idle
+            self.idle_pos = 0
+
     def loop(self):
         size = PERIOD * FRAME_BYTES
         while self.running:
             with self.lock:
                 chunk, self.sound = self.sound[:size], self.sound[size:]
-            if len(chunk) < size:
-                chunk += SILENCE[len(chunk):]
+                if len(chunk) < size:
+                    # A sound's end is padded with silence; between sounds, the idle signal.
+                    if chunk:
+                        chunk += SILENCE[len(chunk):]
+                    else:
+                        chunk = self.idle[self.idle_pos:self.idle_pos + size]
+                        self.idle_pos = (self.idle_pos + size) % len(self.idle)
             # Blocks until there's room, so the device's clock paces the loop.
             n = asound.snd_pcm_writei(self.pcm, chunk, PERIOD)
             if n < 0:
@@ -135,6 +159,12 @@ def main():
             player.close()
         elif cmd == 'play':
             player.play(arg)
+        elif cmd == 'tone':
+            try:
+                hz, amplitude = (float(x) for x in arg.split())
+                player.tone(hz, amplitude)
+            except ValueError:
+                say('warn tone needs <hz> <amplitude>')
         elif cmd == 'quit':
             break
     player.close()
