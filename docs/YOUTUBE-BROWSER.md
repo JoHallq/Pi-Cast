@@ -1,6 +1,14 @@
 # YouTube browser on the TV (plan)
 
-**Status (2026-12-14): planned with the user, nothing built.** A new session builds it. Read NEXT-SESSION.md first. Its rules apply: show the plan, then **rendered designs (2–4 variants on the real backdrop) before writing TV layout code**, test on the TV with the user.
+**Status (2026-12-14): in progress.** Done: the login spike (below), `src/youtube.js`. The user decided (2026-12-14): their main account; rows "Für dich", "Abos", "Weiterschauen" (a "Suche" row first after a search from the phone); Shorts hidden; **design C** (tabs as pills at the top, a 4×2 grid of cards like the radio grid); **quick menu Q2** (a bar of eight tiles at the bottom: the four favourites, YouTube, Radio, Spieleabend, Reels). Previews: `scripts/tv-scenes.js` once built.
+
+### Spike results (on the Pi, 2026-12-14)
+
+- **The OAuth2 TV device login works** (youtubei.js 16, `session.signIn()`), and so does refreshing the tokens (youtubei.js refreshes before a request once they expire and emits `update-credentials`).
+- **The tokens only work with YouTube's TV client.** With the WEB client (youtubei.js's default) every request fails with HTTP 400 "Request contains an invalid argument". With `client_type: 'TVHTML5'` and `client: 'TV'` on each request, all work. youtubei.js can't parse the TV responses (`getHomeFeed()` etc. are WEB-only), so `src/youtube.js` reads the raw JSON: feeds are `tileRenderer`s in shelves (`contentType` `TILE_CONTENT_TYPE_VIDEO` / `_SHORTS`; ads are `adSlotRenderer`s), search results are `lockupViewModel`s (`LOCKUP_CONTENT_TYPE_VIDEO` / `_SHORT`).
+- Timings on the Pi (1.2 GHz): signing in from saved tokens 0.6 s; home 1.7 s (the first page has only ~8 videos, so up to three continuation pages are fetched until 24); subscriptions 2.1 s (1.3 MB: the page carries a tab for every subscribed channel; the first tab, "Alle", is the feed); history 0.2 s; search 1.3 s. Node RSS ~110 MB for a test process.
+- The subscriptions feed comes in YouTube's order ("Relevanteste", then by date). Sorting strictly by date let one busy channel fill the row, so it's kept as is.
+- Tiles carry the watch progress (`percentDurationWatched`), which the cards can show as a bar.
 
 ## Goal
 

@@ -17,6 +17,7 @@
     "chess.js": "^1.4.0",
     "express": "^4.21.2",
     "qrcode": "^1.5.4",
+    "youtubei.js": "^16.0.1",
     "yt-cast-receiver": "^2.1.0"
   }
 }
