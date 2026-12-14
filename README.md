@@ -7,6 +7,8 @@ An ad-free "Chromecast" for a Raspberry Pi 3. It shows up as a cast target in th
 - **Music over AirPlay:** pick pi-cast as the AirPlay speaker in Spotify, Apple Music or any app on the iPhone. The TV shows the cover, title and progress.
 - **Game night:** Vier gewinnt (Connect Four), Tic-Tac-Toe, Eins! (a card game like Uno, for 2–6) and chess on the TV, played from your phones: scan the QR code on the TV (▼ on the home screen) or tap the games button in the web app. Play against each other or against pi·cast at five levels (in chess that is Stockfish, from roughly beginner to far beyond any human).
 - **Radio:** ◀ on the home screen opens your stations, OK plays one, with the song that's on and the colour loop behind it. Add stations in the web app (Settings → Radio stations, a search of radio-browser.info).
+- **YouTube on the TV:** ▶ on the home screen opens your own YouTube: "Für dich", your subscriptions and "Weiterschauen" (where you left off), with thumbnails, picked with the remote. Sign in once with the code it shows (google.com/device on the phone). Search from the web app's "YouTube" field; the results open on the TV. pi-cast signs in like a TV app through YouTube's TV client; it only reads, but it isn't an official client.
+- **Quick menu (ⓘ):** the ⓘ button of the Apple TV remote in the iPhone's Control Center (which has no colour keys) opens a bar with the four favourites, YouTube, Radio, game night and Reels.
 - **YouTube comments:** ▼ during a video shows the top comments one at a time; ▲ ▼ step through them, Back closes.
 - **Instagram Reels:** scroll through the Reels tab on the TV with the remote's arrow keys and like with OK. Use a second account: this goes through Instagram's private app API, which Instagram doesn't allow, so the account can get locked.
 - **TV:** animated boot splash, a home screen with a clock, now-playing pop-ups, a pause screen and a settings panel. Soft menu sounds and an optional startup sound. No Linux text on screen.
@@ -99,11 +101,15 @@ TV remote keys:
 | Key | Home screen | Settings panel | During playback | Instagram Reels |
 |---|---|---|---|---|
 | OK | open settings | change value | play / pause | like / unlike |
-| ◀ ▶ | ◀ opens radio | change value | −10 s / +10 s (shows the timeline) | −5 s / +5 s |
+| ◀ ▶ | ◀ opens radio, ▶ opens YouTube | change value | −10 s / +10 s (shows the timeline) | −5 s / +5 s |
 | ▲ ▼ | ▲ opens Instagram Reels, ▼ opens game night | move between rows | ▲ shows the timeline for a few seconds, ▼ the YouTube comments | previous / next Reel |
 | Back | | close | stop | back to home (AirPlay: end it) |
 | Play, Pause, Stop, ⏪ ⏩ | | | what they say | what they say |
 | Red, green, yellow, blue | play that key's favourite | play that key's favourite | switch to that key's favourite | switch to that key's favourite |
+
+In the YouTube browser, the arrows move between videos, OK or ⏯ plays one (from "Weiterschauen" where you left off), ▲ from the top row reaches the lists at the top (◀ ▶ switch them), and Back goes to the lists, then home. After the video it comes back.
+
+The Apple TV remote in Control Center (pi-cast is a TV in Apple Home) sends the same arrows, OK, Back and ⏯; its ⓘ button opens the quick menu (◀ ▶ pick, OK starts, Back or ⓘ closes). Apple Home's input list has YouTube too.
 
 In the radio, the arrows pick a station and OK plays it; while one plays, ◀ ▶ switch stations, ▲ ▼ change the volume and Back stops.
 

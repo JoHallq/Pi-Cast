@@ -1,6 +1,6 @@
 # YouTube browser on the TV (plan)
 
-**Status (2026-12-14): in progress.** Done: the login spike (below), `src/youtube.js`. The user decided (2026-12-14): their main account; rows "Für dich", "Abos", "Weiterschauen" (a "Suche" row first after a search from the phone); Shorts hidden; **design C** (tabs as pills at the top, a 4×2 grid of cards like the radio grid); **quick menu Q2** (a bar of eight tiles at the bottom: the four favourites, YouTube, Radio, Spieleabend, Reels). Previews: `scripts/tv-scenes.js` once built.
+**Status (2026-12-14): built, testing on the TV.** Done: the login spike (below), `src/youtube.js`, the browser (`src/ytBrowser.js`, screens `youtube*` in `scripts/tv-scenes.js`), the quick menu (`src/quickMenu.js`, `quick-menu*`), the HomeKit input "YouTube" (id 5), search and the sign-in card in the web app; `check-osd.js` passed on the Pi. Open: the user confirming that ⓘ arrives from the Control Center remote (pi-cast logs unmapped HomeKit keys at info level); the thumbnails' colours on the real TV (mpv's screenshot showed washed-out thumbnails with cyan blotches though the bitmap is correct); a test with the TV's own remote. The user decided (2026-12-14): their main account; rows "Für dich", "Abos", "Weiterschauen" (a "Suche" row first after a search from the phone); Shorts hidden; **design C** (tabs as pills at the top, a 4×2 grid of cards like the radio grid); **quick menu Q2** (a bar of eight tiles at the bottom: the four favourites, YouTube, Radio, Spieleabend, Reels).
 
 ### Spike results (on the Pi, 2026-12-14)
 
