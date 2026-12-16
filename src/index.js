@@ -510,14 +510,19 @@ function startWorkers() {
 }
 playback.once('backdrop', startWorkers);
 setTimeout(startWorkers, 30000).unref();
-await cast.start(settings.get().deviceName);
-
 const web = createWebServer({
   playback, controls, settings, recent, events, remoteKey, instagram, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);
 });
+// Not awaited, and never throws: when YouTube breaks casting, the rest keeps running.
+cast.start(settings.get().deviceName);
+
+// One feature's forgotten promise must not take the web app, HomeKit and the
+// lights down with it. (Synchronous uncaught exceptions still end the process;
+// systemd restarts it.)
+process.on('unhandledRejection', (e) => log.error('unhandled rejection:', e?.stack ?? e));
 
 async function shutdown() {
   log.info('shutting down');

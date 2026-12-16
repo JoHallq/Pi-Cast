@@ -1,0 +1,199 @@
+diff --git a/node_modules/yt-cast-receiver/dist/lib/app/BindParams.js b/node_modules/yt-cast-receiver/dist/lib/app/BindParams.js
+index e104eca..f4cd6bb 100644
+--- a/node_modules/yt-cast-receiver/dist/lib/app/BindParams.js
++++ b/node_modules/yt-cast-receiver/dist/lib/app/BindParams.js
+@@ -128,7 +128,8 @@ class BindParams {
+             VER: this.VER,
+             v: this.v,
+             zx: __classPrivateFieldGet(this, _BindParams_instances, "m", _BindParams_generateZX).call(this),
+-            t: this.t
++            t: this.t,
++            ...(this.screenIdSecret ? { screenIdSecret: this.screenIdSecret, enforce_screen_id_secret_validation: 'true' } : {})
+         };
+         let params;
+         switch (type) {
+diff --git a/node_modules/yt-cast-receiver/dist/lib/app/PairingCodeRequestService.js b/node_modules/yt-cast-receiver/dist/lib/app/PairingCodeRequestService.js
+index 1b81a0f..15f8ff3 100644
+--- a/node_modules/yt-cast-receiver/dist/lib/app/PairingCodeRequestService.js
++++ b/node_modules/yt-cast-receiver/dist/lib/app/PairingCodeRequestService.js
+@@ -105,7 +105,8 @@ _PairingCodeRequestService_screen = new WeakMap(), _PairingCodeRequestService_bi
+         'lounge_token': __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f").loungeIdToken,
+         'screen_id': __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").id,
+         'screen_name': __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").name,
+-        'device_id': __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f").id
++        'device_id': __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f").id,
++        ...(__classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").secret ? { screenIdSecret: __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").secret, screenId: __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").id, enforce_screen_id_secret_validation: 'true' } : {})
+     });
+     const url = URLS.GET_PAIRING_CODE;
+     let response;
+diff --git a/node_modules/yt-cast-receiver/dist/lib/app/RPCConnection.js b/node_modules/yt-cast-receiver/dist/lib/app/RPCConnection.js
+index dbad7a2..d4e090f 100644
+--- a/node_modules/yt-cast-receiver/dist/lib/app/RPCConnection.js
++++ b/node_modules/yt-cast-receiver/dist/lib/app/RPCConnection.js
+@@ -81,7 +81,15 @@ _RPCConnection_bindParams = new WeakMap(), _RPCConnection_logger = new WeakMap()
+         __classPrivateFieldGet(this, _RPCConnection_logger, "f").error('[yt-cast-receiver] RPC connection error:', error);
+         retry++;
+         if (retry <= MAX_RETRIES) {
+-            __classPrivateFieldGet(this, _RPCConnection_logger, "f").error(`[yt-cast-receiver] Retrying ${retry} / ${MAX_RETRIES}`);
++            // Back off (1 s, 2 s, 4 s) instead of retrying at once: with the network down, retries in a tight loop flood DNS.
++            const delay = 1000 * 2 ** (retry - 1);
++            __classPrivateFieldGet(this, _RPCConnection_logger, "f").error(`[yt-cast-receiver] Retrying ${retry} / ${MAX_RETRIES} in ${delay / 1000} s`);
++            await new Promise((resolve) => setTimeout(resolve, delay).unref());
++            if (__classPrivateFieldGet(this, _RPCConnection_status, "f") === 'disconnecting') {
++                // close() was called while waiting.
++                __classPrivateFieldSet(this, _RPCConnection_status, 'disconnected', "f");
++                throw new AbortError('RPC connection request aborted', url);
++            }
+             return await __classPrivateFieldGet(this, _RPCConnection_instances, "m", _RPCConnection_doConnect).call(this, isReconnect, retry);
+         }
+         __classPrivateFieldSet(this, _RPCConnection_status, 'disconnected', "f");
+diff --git a/node_modules/yt-cast-receiver/dist/lib/app/Session.js b/node_modules/yt-cast-receiver/dist/lib/app/Session.js
+index b80b447..2ce4059 100644
+--- a/node_modules/yt-cast-receiver/dist/lib/app/Session.js
++++ b/node_modules/yt-cast-receiver/dist/lib/app/Session.js
+@@ -103,8 +103,11 @@ class Session extends EventEmitter {
+             if (storedMdxContext) {
+                 __classPrivateFieldGet(this, _Session_bindParams, "f").updateWithMdxContext(storedMdxContext);
+             }
+-            if (storedMdxContext?.screenId) {
++            // A screen Id stored without a secret (by an earlier version) is not reused (YouTube enforces the secret since December 2026).
++            if (storedMdxContext?.screenId && storedMdxContext.screenIdSecret) {
+                 __classPrivateFieldGet(this, _Session_screen, "f").id = storedMdxContext.screenId;
++                __classPrivateFieldGet(this, _Session_screen, "f").secret = storedMdxContext.screenIdSecret;
++                __classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecret = storedMdxContext.screenIdSecret;
+                 isScreenIdFromDataStore = true;
+             }
+         }
+@@ -117,20 +120,21 @@ class Session extends EventEmitter {
+         try {
+             __classPrivateFieldSet(this, _Session_ofs, 0, "f");
+             if (!__classPrivateFieldGet(this, _Session_screen, "f").id) {
+-                __classPrivateFieldGet(this, _Session_screen, "f").id = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_generateScreenId).call(this);
++                { const s = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_generateScreenId).call(this); __classPrivateFieldGet(this, _Session_screen, "f").id = s.screenId; __classPrivateFieldGet(this, _Session_screen, "f").secret = s.screenIdSecret; __classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecret = s.screenIdSecret; }
+             }
+             let loungeToken;
+             try {
+                 loungeToken = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_getLoungeToken).call(this);
+             }
+             catch (error) {
+-                if (!isScreenIdFromDataStore) {
++                // A connection error says nothing about the stored screen Id: keep it (a new one would unpair every device).
++                if (!isScreenIdFromDataStore || error instanceof ConnectionError) {
+                     throw error;
+                 }
+                 // Maybe error was caused by using screenId from DataStore.
+                 // We generate a fresh screenId and try refetching lounge token.
+                 __classPrivateFieldGet(this, _Session_logger, "f").error(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Failed to obtain lounge token with screen Id from stored MDX context (${__classPrivateFieldGet(this, _Session_screen, "f").id}):`, error, 'Going to generate fresh screen Id and try again...');
+-                __classPrivateFieldGet(this, _Session_screen, "f").id = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_generateScreenId).call(this);
++                { const s = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_generateScreenId).call(this); __classPrivateFieldGet(this, _Session_screen, "f").id = s.screenId; __classPrivateFieldGet(this, _Session_screen, "f").secret = s.screenIdSecret; __classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecret = s.screenIdSecret; }
+                 loungeToken = await __classPrivateFieldGet(this, _Session_instances, "m", _Session_getLoungeToken).call(this);
+             }
+             __classPrivateFieldGet(this, _Session_bindParams, "f").updateWithLoungeToken(loungeToken);
+@@ -231,7 +235,16 @@ class Session extends EventEmitter {
+             }
+             __classPrivateFieldGet(this, _Session_taskQueue, "f").clear();
+             __classPrivateFieldGet(this, _Session_instances, "m", _Session_clearDeferredMessages).call(this);
++            // Without a lounge token, SID and gsessionid (e.g. after a failed refresh) the message can never be sent:
++            // putting it in the queue only makes it fail and start another refresh.
++            let canSend = true;
+             try {
++                __classPrivateFieldGet(this, _Session_bindParams, "f").toQueryString('rpc');
++            }
++            catch (_error) {
++                canSend = false;
++            }
++            if (canSend) try {
+                 await this.sendMessage(new Message.LoungeScreenDisconnected());
+                 __classPrivateFieldGet(this, _Session_taskQueue, "f").start() // In case stopped elsewhere (e.g. `#refreshLoungeToken()`)
+                     .catch((error) => __classPrivateFieldGet(this, _Session_logger, "f").error('[yt-cast-receiver] Caught error starting task queue:', error));
+@@ -280,7 +293,8 @@ class Session extends EventEmitter {
+             'pairing_code': code,
+             'screen_id': __classPrivateFieldGet(this, _Session_screen, "f").id,
+             'screen_name': __classPrivateFieldGet(this, _Session_screen, "f").name,
+-            'device_id': __classPrivateFieldGet(this, _Session_bindParams, "f").id
++            'device_id': __classPrivateFieldGet(this, _Session_bindParams, "f").id,
++            ...(__classPrivateFieldGet(this, _Session_screen, "f").secret ? { screenIdSecret: __classPrivateFieldGet(this, _Session_screen, "f").secret, enforce_screen_id_secret_validation: 'true' } : {})
+         });
+         const url = URLS.REGISTER_PAIRING_CODE;
+         let response;
+@@ -351,6 +365,10 @@ class Session extends EventEmitter {
+     }
+ }
+ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindParams = new WeakMap(), _Session_rpcConnection = new WeakMap(), _Session_ofs = new WeakMap(), _Session_dataStore = new WeakMap(), _Session_logger = new WeakMap(), _Session_taskQueue = new WeakMap(), _Session_deferredMessages = new WeakMap(), _Session_loungeTokenRefreshTimer = new WeakMap(), _Session_pairingCodeRequestService = new WeakMap(), _Session_status = new WeakMap(), _Session_instances = new WeakSet(), _Session_refreshLoungeToken = async function _Session_refreshLoungeToken() {
++    if (__classPrivateFieldGet(this, _Session_status, "f") === STATUSES.STOPPING || __classPrivateFieldGet(this, _Session_status, "f") === STATUSES.STOPPED) {
++        // Don't bring an ending session back to life.
++        return;
++    }
+     __classPrivateFieldSet(this, _Session_status, 'refreshing', "f");
+     __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Refreshing lounge token...`);
+     __classPrivateFieldGet(this, _Session_instances, "m", _Session_clearLoungeTokenRefreshTimer).call(this);
+@@ -368,8 +386,14 @@ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindP
+     }
+     finally {
+         __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Closing old RPC connection...`);
+-        oldRPC.removeAllListeners();
+-        oldRPC.close();
++        oldRPC?.removeAllListeners();
++        oldRPC?.close();
++    }
++    if (__classPrivateFieldGet(this, _Session_status, "f") !== 'refreshing') {
++        // begin() failed and has ended the session (it doesn't throw while refreshing). Don't set it back
++        // to running: that restarted the task queue and caused a new refresh at once, in a tight loop.
++        __classPrivateFieldGet(this, _Session_taskQueue, "f").setAutoStart(true);
++        throw new SessionError(`(${__classPrivateFieldGet(this, _Session_client, "f").name}) Error while refreshing lounge token: session ended`);
+     }
+     if (pairingCodeRequestServiceStatus === STATUSES.RUNNING) {
+         __classPrivateFieldGet(this, _Session_pairingCodeRequestService, "f").start();
+@@ -399,7 +423,7 @@ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindP
+         __classPrivateFieldSet(this, _Session_loungeTokenRefreshTimer, null, "f");
+     }
+ }, _Session_generateScreenId = async function _Session_generateScreenId() {
+-    const url = URLS.GENERATE_SCREEN_ID;
++    const url = `${URLS.GENERATE_SCREEN_ID}?enable_screen_id_secret_generation=true`;
+     let response;
+     try {
+         response = await fetch(url);
+@@ -408,9 +432,17 @@ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindP
+         throw new ConnectionError(`(${__classPrivateFieldGet(this, _Session_client, "f").name}) Connection error in generating screen Id`, url, error);
+     }
+     try {
+-        const screenId = await response.text();
+-        __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Obtained screen ID: ${screenId}`);
+-        return screenId;
++        const text = (await response.text()).trim();
++        if (!text.startsWith('{')) {
++            __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Obtained screen ID (without secret): ${text}`);
++            return { screenId: text };
++        }
++        const { screenId, screenIdSecret } = JSON.parse(text);
++        if (!screenId) {
++            throw Error(`Unexpected response: ${text}`);
++        }
++        __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Obtained screen ID: ${screenId}${screenIdSecret ? ' (with secret)' : ''}`);
++        return { screenId, screenIdSecret };
+     }
+     catch (error) {
+         throw new DataError(`(${__classPrivateFieldGet(this, _Session_client, "f").name}) Screen Id data error`, error);
+@@ -472,6 +504,12 @@ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindP
+         onError: (task, error) => {
+             const smTask = task;
+             __classPrivateFieldGet(this, _Session_logger, "f").error(`[yt-cast-receiver] (${this.client.name}) Error occurred in SendMessageTask:`, smTask.message, error);
++            if (__classPrivateFieldGet(this, _Session_status, "f") === STATUSES.STOPPING || __classPrivateFieldGet(this, _Session_status, "f") === STATUSES.STOPPED) {
++                // The session is ending (e.g. 'LoungeScreenDisconnected' from end()): give up on the message
++                // instead of refreshing the lounge token, so that end() can finish.
++                reject(error);
++                return;
++            }
+             // Retry task after refreshToken, but if it fails again then we would have to end session.
+             smTask.onError = (task, error) => {
+                 this.end(error).catch((error) => __classPrivateFieldGet(this, _Session_logger, "f").error('[yt-cast-receiver] Caught error ending session:', error));
+@@ -529,7 +567,8 @@ _Session_client = new WeakMap(), _Session_screen = new WeakMap(), _Session_bindP
+ }, _Session_mdxContext_get = function _Session_mdxContext_get() {
+     return {
+         deviceId: __classPrivateFieldGet(this, _Session_bindParams, "f").id,
+-        screenId: __classPrivateFieldGet(this, _Session_screen, "f").id
++        screenId: __classPrivateFieldGet(this, _Session_screen, "f").id,
++        screenIdSecret: __classPrivateFieldGet(this, _Session_screen, "f").secret
+     };
+ };
+ export default Session;

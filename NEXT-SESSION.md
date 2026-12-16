@@ -11,6 +11,8 @@ This note is tracked so it's on every machine the user works from (PC and laptop
 - Check whether the Pi's checkout is on the pushed commit before testing (`git log -1` on the Pi).
 - Not confirmed by the user on the TV yet: radio (colour loop behind it, sound) and the comment card's readability.
 - Backdrops aren't in git (rendered on the PC, copied to `data/backdrops/`); the startup sound isn't either. Instagram account `picast2026`. AirPlay set up; go-librespot removed.
+- **Fixed, not yet tested on the Pi (2026-12-16):** when the Wi-Fi dropped, the YouTube receiver retried with no delay (about 31,000 DNS lookups and 44,000 log lines in a 2-minute outage). Fix in the yt-cast-receiver patch and `src/cast.js`; cause, fix and the Pi test: `docs/BUG-YT-RECONNECT-STORM.md`.
+- **The Pi also runs Pi-hole since 2026-12-16** (DNS for the whole home through the FritzBox; ports 53 and 8081). Don't use those ports; if a YouTube, Twitch or Instagram feature suddenly fails, check Pi-hole's query log (http://192.168.178.67:8081/admin) for a blocked domain first. A reboot of the Pi briefly takes DNS away from the whole home.
 
 ## How to work with the user
 
