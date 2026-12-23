@@ -6,6 +6,7 @@ import { ROOT } from './config.js';
 
 const SOUNDS_DIR = path.join(ROOT, 'assets', 'sounds');
 const HELPER = path.join(ROOT, 'bin', 'sounds.py');
+const OPEN_RETRY_MS = 30000; // after the device couldn't be opened
 // The startup sound only plays at boot if the home screen shows this soon after it.
 const BOOT_WINDOW_S = 300;
 const REPLY_TIMEOUT_MS = 2000;
@@ -78,7 +79,7 @@ export default class Sounds {
   #update() {
     // Once something plays, the startup sound's moment has passed.
     if (this.playback.source) this.startupPending = false;
-    if (!this.proc || this.busy) return;
+    if (!this.proc || this.busy || this.retryTimer) return;
     if (this.#free() && !this.held) this.#open();
     else if (!this.#free() && this.held) this.#release();
   }
@@ -88,7 +89,17 @@ export default class Sounds {
     const reply = await this.busy;
     this.busy = null;
     this.held = reply === 'opened';
-    if (reply?.startsWith('error')) this.log.warn(`UI sounds: ${reply.slice(6)}`);
+    if (reply?.startsWith('error')) {
+      // e.g. a wrong device name: try again later instead of at once, which
+      // spun the CPU and wrote thousands of log lines a minute.
+      this.log.warn(`UI sounds: ${reply.slice(6)} (${this.device}), trying again in ${OPEN_RETRY_MS / 1000} s`);
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        this.#update();
+      }, OPEN_RETRY_MS);
+      this.retryTimer.unref?.();
+      return;
+    }
     if (this.held && this.startupPending) {
       this.startupPending = false;
       this.play('startup');

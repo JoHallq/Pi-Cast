@@ -12,6 +12,10 @@ function venvBin(name) {
   return fs.existsSync(p) ? p : name;
 }
 
+// HDMI sound card: the Pi 3 has one port ('vc4hdmi'); the Pi 4 has two,
+// 'vc4hdmi0' is the one next to the power socket and 'vc4hdmi1' the other.
+const hdmiCard = !fs.existsSync('/proc/asound/vc4hdmi') && fs.existsSync('/proc/asound/vc4hdmi0') ? 'vc4hdmi0' : 'vc4hdmi';
+
 const defaults = {
   // Name shown in the YouTube app's cast menu until changed in settings.
   deviceName: 'pi-cast',
@@ -25,7 +29,8 @@ const defaults = {
   mpvHwdec: 'v4l2m2m,v4l2m2m-copy',
   // ALSA device for HDMI audio. The vc4 HDMI driver needs the 'hdmi:' plugin
   // (it only takes IEC958 frames); 'auto' would pick the headphone jack.
-  mpvAudioDevice: 'alsa/hdmi:CARD=vc4hdmi,DEV=0',
+  // On a Pi 4 with the TV on the second port: 'alsa/hdmi:CARD=vc4hdmi1,DEV=0'.
+  mpvAudioDevice: `alsa/hdmi:CARD=${hdmiCard},DEV=0`,
   mpvExtraArgs: [],
 
   // YouTube: H.264 (avc1) at 1080p30 max; the Pi 3 can't hardware-decode VP9/AV1.

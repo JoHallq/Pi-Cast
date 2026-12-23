@@ -129,7 +129,7 @@ Settings from the web app are stored in `data/settings.json`. Lower-level option
 | Option | Default | What it does |
 |---|---|---|
 | `mpvHwdec` | `v4l2m2m,v4l2m2m-copy` | Hardware decoder: zero-copy `v4l2m2m`, falling back to `v4l2m2m-copy` (much slower at 1080p). `drm` doesn't work on a Pi 3. |
-| `mpvAudioDevice` | `alsa/hdmi:CARD=vc4hdmi,DEV=0` | ALSA device for HDMI audio. List them with `mpv --audio-device=help`. |
+| `mpvAudioDevice` | `alsa/hdmi:CARD=vc4hdmi,DEV=0` (Pi 3), `…vc4hdmi0…` (Pi 4) | ALSA device for HDMI audio. On a Pi 4 with the TV on the second HDMI port: `alsa/hdmi:CARD=vc4hdmi1,DEV=0`. List them with `aplay -l`. |
 | `webPort` | `8080` | Port of the web app. |
 | `dialPort` | `3000` | Port for YouTube cast discovery. |
 | `logLevel` | `info` | `debug` logs mpv, streamlink and CEC output. |
