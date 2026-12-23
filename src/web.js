@@ -35,9 +35,10 @@ export default function createWebServer({
   app.get('/api/settings', (req, res) => res.json(settings.get()));
   app.put('/api/settings', action((body) => settings.update(body)));
 
-  // Used by the web app, the iOS "Send to Pi-Cast" Shortcut and Lumen's cast button. `start` (seconds) is where
+  // Used by the web app, the iOS "Send to Pi-Cast" Shortcut, Android's HTTP Shortcuts and Lumen's cast button. `start` (seconds) is where
   // Lumen was in the video; live streams ignore it.
-  app.post('/api/play', action(async ({ url, text, start }) => {
+  // Form fields too, only here: Android's HTTP Shortcuts app sends a shared link as `text` that way (docs/ANDROID.md).
+  app.post('/api/play', express.urlencoded({ extended: false, limit: '8kb' }), action(async ({ url, text, start }) => {
     const target = extractUrl(url ?? text);
     if (!target) throw badRequest('No link found');
     if (start !== undefined && !(Number.isFinite(start) && start >= 0)) throw badRequest('start must be seconds (0 or more)');

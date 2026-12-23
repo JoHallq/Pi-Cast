@@ -84,6 +84,10 @@ Now in the YouTube or Twitch app: **Share → Send to Pi-Cast**.
 
 Tap **Cast** in the YouTube app and pick **Pi-Cast** (or the name you set). If it doesn't show up, pair it once with the code shown on the TV: in the YouTube app go to **Settings → Watch on TV → Enter TV code**. The code is also in the web app under Settings → Pairing.
 
+## 3b. Android
+
+Casting from the YouTube app and the web app work as on the iPhone. For **Share → Send to pi-cast**, use the free app HTTP Shortcuts; AirPlay and Apple Home aren't available. Step by step (in German): [docs/ANDROID.md](docs/ANDROID.md).
+
 ## 4. TV settings (DYON)
 
 - **Picture format:** set it to **Just Scan**, **1:1** or **Full** so the edges aren't cut off.
