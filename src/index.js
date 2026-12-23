@@ -8,8 +8,6 @@ import { createLogger } from './log.js';
 import Mpv from './mpv.js';
 import Streamlink from './streamlink.js';
 import Ytdl from './ytdl.js';
-import Instagram from './instagram.js';
-import Reels from './reels.js';
 import Party from './games/party.js';
 import Weather, { findPlace } from './weather.js';
 import AirPlay from './airplay.js';
@@ -50,7 +48,6 @@ const mpv = new Mpv(config, log);
 mpv.scriptFilter = (file) => !file.startsWith('sponsorblock') || settings.get().sponsorBlock;
 const streamlink = new Streamlink(config, log);
 const ytdl = new Ytdl(config, log);
-const instagram = new Instagram(log);
 const playback = new Playback(mpv, streamlink, ytdl, log, {
   getTwitchQuality: () => streamlinkQuality(settings.get().twitchQuality),
 });
@@ -61,9 +58,6 @@ const cast = new Cast({
   logLevel: config.logLevel,
 });
 const controls = createControls({ playback, cast, mpv });
-const reels = new Reels({
-  instagram, playback, controls, log,
-});
 const party = new Party({ log });
 // Who's home (docs/SMART-HOME.md §3): the phones on the Fritzbox's Wi-Fi.
 const presence = new Presence({ config, log });
@@ -104,7 +98,7 @@ function pushStatus() {
   }, 150);
 }
 events.setSnapshot((player) => ({
-  status: getStatus(), settings: settings.get(), recent: recent.list(), instagram: instagram.state, youtube: youtube.state, party: party.viewFor(player),
+  status: getStatus(), settings: settings.get(), recent: recent.list(), youtube: youtube.state, party: party.viewFor(player),
   lights: lightsView(),
 }));
 // A fade or a scene changes several lights at once.
@@ -125,7 +119,6 @@ party.on('change', () => {
     events.sendEach('party', (player) => party.viewFor(player));
   }, 30);
 });
-instagram.on('change', (state) => events.send('instagram', state));
 // The polled time-pos only matters while something plays (the backdrop ticks too).
 mpv.on('property', (name) => {
   if (name !== 'time-pos' || playback.source) pushStatus();
@@ -135,7 +128,6 @@ cast.on('change', pushStatus);
 
 playback.on('loaded', () => {
   const s = playback.source;
-  if (s.kind === 'instagram') return; // every Reel would push the rest out
   const { url, kind, thumbnail, channel } = s;
   recent.add({ url, kind, title: s.title ?? mpv.props['media-title'] ?? url, channel, thumbnail })
     .then(() => events.send('recent', recent.list()))
@@ -245,11 +237,10 @@ function powerOff() {
   }, 1500);
 }
 const tv = new Tv({
-  mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log,
+  mpv, playback, cast, settings, sounds, weather, airplay, twitchLive, youtubeLive, party, log,
   ytComments, radio, youtube, ytBrowser, quickMenu, remote: `${os.hostname()}.local:${config.webPort}`, powerOff,
 });
 tv.start();
-reels.on('toast', (key, sound) => tv.toast(translator(settings.get().language)(key), { sound }));
 party.on('toast', (key) => tv.toast(translator(settings.get().language)(key)));
 party.on('sound', (name) => sounds.play(name));
 ytComments.on('empty', () => tv.toast(translator(settings.get().language)('commentsNone'), { sound: 'error' }));
@@ -299,14 +290,10 @@ function remoteKey(key) {
   }
   // The quick menu (ⓘ) takes every key while it's open.
   if (quickMenu.key(key)) return true;
-  // Reels, game night, the radio grid, the YouTube browser, then the settings panel (and OK on the home screen) come first.
-  if (reels.key(key) || (tv.screen() === 'games' && party.key(key)) || radio.key(key) || ytBrowser.key(key) || tv.key(key)) return true;
+  // Game night, the radio grid, the YouTube browser, then the settings panel (and OK on the home screen) come first.
+  if ((tv.screen() === 'games' && party.key(key)) || radio.key(key) || ytBrowser.key(key) || tv.key(key)) return true;
   if (tv.screen() === 'airplay' && (key === 'back' || key === 'stop')) {
     airplay.release();
-    return true;
-  }
-  if (key === 'up' && tv.screen() === 'home') {
-    reels.open().catch((e) => log.warn('opening Reels failed:', e.message));
     return true;
   }
   if (key === 'down' && tv.screen() === 'home') {
@@ -385,12 +372,11 @@ presence.on('arrive', ({ first }) => {
 
 // --- pi-cast as a TV in Apple Home (src/homekit.js) ---
 const HOME_INPUTS = {
-  home: 1, radio: 2, games: 3, reels: 4, youtube: 5,
+  home: 1, radio: 2, games: 3, youtube: 5,
 };
-/** Back to the home screen: closes Reels, game night, the radio grid and the YouTube browser, and stops what plays. */
+/** Back to the home screen: closes game night, the radio grid and the YouTube browser, and stops what plays. */
 function goHome() {
   quickMenu.close();
-  if (reels.active) reels.close();
   if (party.active) party.close();
   if (radio.active) radio.close();
   if (ytBrowser.active) ytBrowser.close();
@@ -402,7 +388,6 @@ function openPlace(id) {
   if (id === 'radio') radio.open();
   if (id === 'games') party.open();
   if (id === 'youtube') ytBrowser.open();
-  if (id === 'reels') reels.open().catch((e) => log.warn('opening Reels failed:', e.message));
 }
 /** The quick menu's tiles: a favourite plays, a place opens. */
 function quickRun(id) {
@@ -415,7 +400,6 @@ Object.assign(homeTv, {
     { id: HOME_INPUTS.home, name: 'Startseite', home: true },
     { id: HOME_INPUTS.radio, name: 'Radio' },
     { id: HOME_INPUTS.games, name: 'Spieleabend' },
-    { id: HOME_INPUTS.reels, name: 'Instagram Reels' },
     { id: HOME_INPUTS.youtube, name: 'YouTube' },
   ],
   // The TV's own power over CEC; without CEC, whether pi-cast is in standby.
@@ -429,7 +413,6 @@ Object.assign(homeTv, {
     const screen = tv.screen();
     if (screen === 'radio' || screen === 'radioList') return HOME_INPUTS.radio;
     if (screen === 'games') return HOME_INPUTS.games;
-    if (screen === 'reels') return HOME_INPUTS.reels;
     if (screen === 'youtube') return HOME_INPUTS.youtube;
     return HOME_INPUTS.home;
   },
@@ -456,7 +439,7 @@ const homeTvChanged = () => {
     homeTv.emit('change');
   }, 200);
 };
-for (const source of [playback, radio, party, reels, ytBrowser]) source.on('change', homeTvChanged);
+for (const source of [playback, radio, party, ytBrowser]) source.on('change', homeTvChanged);
 cec.on('power', homeTvChanged);
 mpv.on('property', (name) => {
   if (name === 'mute') homeTvChanged();
@@ -501,7 +484,6 @@ function startWorkers() {
   if (workersStarted) return;
   workersStarted = true;
   ytdl.start();
-  instagram.start();
   streamlink.start();
   lights.start();
   presence.start();
@@ -511,7 +493,7 @@ function startWorkers() {
 playback.once('backdrop', startWorkers);
 setTimeout(startWorkers, 30000).unref();
 const web = createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 });
 web.listen(config.webPort, () => {
   log.info(`Pi-Cast "${settings.get().deviceName}" ready — web app at http://${lanAddress()}:${config.webPort}`);
@@ -528,7 +510,6 @@ async function shutdown() {
   log.info('shutting down');
   cec.stop();
   ytdl.stop();
-  instagram.stop();
   lights.stop();
   presence.stop();
   await homekit?.stop().catch(() => {});

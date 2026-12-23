@@ -7,7 +7,7 @@ import { edl } from './ytdl.js';
 // the whole screen black on a Pi 3. The clip repeated back to back in an EDL
 // plays on without that (one segment to the next), and wraps around hourly.
 // mpv opens a file that's repeated in an EDL only once, so this works for
-// URLs too (Reels loop the same way).
+// URLs too.
 const CLIP_REPEATS = 120;
 // Behind a radio station it has to last longer: 4 hours of 30 s clips, then the last frame stays.
 const RADIO_REPEATS = 480;
@@ -19,7 +19,7 @@ const seamless = (file, n) => (file.endsWith('.mp4') ? repeated(file, n) : file)
  * through here, so they never fight over mpv.
  *
  * owner: 'cast' (YouTube app session) | 'web' (web UI / share) |
- *        'instagram' (Reels, see reels.js) | null
+ *        null
  *
  * Events:
  *  'takeover' (previousOwner) - someone else started playing
@@ -206,7 +206,7 @@ export default class Playback extends EventEmitter {
 
   /**
    * `info` = { kind, title, channel, thumbnail } when the caller already knows
-   * them (Reels): no lookup, and `url` is played as it is. `loop` repeats it
+   * them: no lookup, and `url` is played as it is. `loop` repeats it
    * without a black flash between rounds.
    */
   async play(url, {
@@ -317,7 +317,7 @@ export default class Playback extends EventEmitter {
   status() {
     const p = this.mpv.props;
     const s = this.source;
-    // A looped item (Reels) knows its own length; mpv sees all the rounds.
+    // A looped item knows its own length; mpv sees all the rounds.
     const round = s?.duration || 0;
     const position = s ? p['time-pos'] ?? 0 : 0;
     return {

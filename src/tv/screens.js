@@ -184,11 +184,10 @@ const LIVE_RED = '#FF4D5E';
 /**
  * A row above the divider: the colour keys' favourites on the left
  * (`keys` = [{ hex, name, live }]; a live Twitch channel gets a red "LIVE"
- * pill and a brighter name), and on the right "▲ Instagram" (while logged
- * in) and "▼ Games".
+ * pill and a brighter name), and on the right what ◀, ▶ and ▼ open.
  * Names are measured in the font, so the pills never overlap them.
  */
-function keyHints(t, keys, instagram) {
+function keyHints(t, keys) {
   const y = LINE_Y - 52;
   const events = [];
   let x = PAD_X;
@@ -210,8 +209,8 @@ function keyHints(t, keys, instagram) {
     }
     x += 48;
   }
-  // On the right: what ◀, ▲, ▶ and ▼ open.
-  const opens = [['◀', t.tr('homeRadio')], instagram && ['▲', t.tr('homeInstagram')], ['▶', t.tr('homeYoutube')], ['▼', t.tr('homeGames')]].filter(Boolean);
+  // On the right: what ◀, ▶ and ▼ open.
+  const opens = [['◀', t.tr('homeRadio')], ['▶', t.tr('homeYoutube')], ['▼', t.tr('homeGames')]];
   events.push(text(opens.map(([k, label]) => `{${paint(t.text)}}${k} {${paint(t.muted)}}${escape(label)}`).join('      '), {
     x: W - PAD_X, y, an: 6, px: 30, weight: 600, color: t.text,
   }));
@@ -220,17 +219,17 @@ function keyHints(t, keys, instagram) {
 
 /**
  * Home / idle screen. `loading` = { title, channel, kind, sender } while a
- * video starts; `weather` (see weather()) and `keys`/`instagram` (see
+ * video starts; `weather` (see weather()) and `keys` (see
  * keyHints()) are optional.
  */
 export function home(t, {
-  now, clock24, net, pairingCode, qr, deviceName, loading, panelOpen, weather: w, keys = [], instagram = false,
+  now, clock24, net, pairingCode, qr, deviceName, loading, panelOpen, weather: w, keys = [],
 }) {
   if (panelOpen) return clock(t, now, clock24, 0.35);
 
   const events = [glassCard(), ...clock(t, now, clock24), ...bottomBar(t, { pairingCode, qr, net })];
   if (w) events.push(...weather(t, w));
-  if (!loading) events.push(...keyHints(t, keys, instagram));
+  if (!loading) events.push(...keyHints(t, keys));
   if (loading) {
     events.push(...loadingText(t, 'loading', loading));
   } else {
@@ -501,23 +500,6 @@ export function toast(t, message, dot = null, { top = false, narrow = false } = 
   return events;
 }
 
-// --- Instagram Reels ---
-
-/** Where mpv shows an upright 9:16 Reel: full height, centred. */
-export const REEL = { x: Math.round((W - (H * 9) / 16) / 2), w: Math.round((H * 9) / 16) };
-const REEL_SIDE = { left: PAD_X, right: REEL.x + REEL.w + 64, w: REEL.x - 64 - PAD_X };
-
-/** A heart, `size` px wide, with its top left at (x, y). */
-export function heart(x, y, size, opts = {}) {
-  const k = size / 100;
-  const pts = [50, 92, 22, 72, 0, 54, 0, 30, 0, 13, 13, 0, 30, 0, 40, 0, 47, 5, 50, 13,
-    53, 5, 60, 0, 70, 0, 87, 0, 100, 13, 100, 30, 100, 54, 78, 72, 50, 92].map((v) => Math.round(v * k * 10) / 10);
-  const [mx, my, ...curves] = pts;
-  const b = [];
-  for (let i = 0; i < curves.length; i += 6) b.push(`b ${curves.slice(i, i + 6).join(' ')}`);
-  return shape(`m ${mx} ${my} ${b.join(' ')}`, { ...opts, x, y });
-}
-
 /** libass has no emoji font: drop emoji, flags and joiners, and fold line breaks. */
 const plain = (s) => String(s ?? '')
   .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}]/gu, '')
@@ -548,70 +530,6 @@ function wrap(s, px, maxW, maxLines, avg = 0.52) {
   if (line && lines.length < maxLines) lines.push(line);
   if (lines.length === maxLines && lines.join(' ').length < s.length) lines[maxLines - 1] = fit(`${lines[maxLines - 1]}…`, px, maxW, avg);
   return lines;
-}
-
-const compact = (n, locale) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
-
-/**
- * Reels: the Reel itself is mpv's video in the middle (REEL), with the
- * background color on both sides. Left: the title and the keys. Right: who
- * posted it, the caption and the likes. `reel` = { user, caption, likes,
- * liked } or null while the first page loads; `pulse` (0..1) fades the big
- * heart after a like; `paused` shows the pause ring.
- */
-export function reels(t, { reel, paused: isPaused, pulse = 0 }) {
-  const { left, right, w } = REEL_SIDE;
-  const events = [
-    text('INSTAGRAM', { x: left, y: PAD_Y, px: 30, weight: 600, spacing: 3.6, color: t.accent }),
-    text(t.tr('reelsTitle'), { x: left, y: PAD_Y + 44, px: 72, weight: 600, spacing: -1.5, color: t.text }),
-  ];
-
-  const keys = [['▲ ▼', 'reelsKeyScroll'], ['OK', 'reelsKeyLike'], ['◀ ▶', 'reelsKeySeek'], [t.tr('reelsKeyBack'), 'reelsKeyHome']];
-  keys.forEach(([key, label], i) => {
-    const y = H - PAD_Y - (keys.length - 1 - i) * 56;
-    events.push(
-      text(escape(key), { x: left, y, an: 1, px: 30, weight: 600, color: t.text }),
-      text(t.tr(label), { x: left + 150, y, an: 1, px: 30, color: t.muted }),
-    );
-  });
-
-  if (reel) {
-    // Bottom up: likes, caption, user.
-    const likeH = 48;
-    const likeY = H - PAD_Y - likeH;
-    events.push(heart(right, likeY + 2, 50, reel.liked
-      ? { color: t.accent }
-      : { color: t.text, opacity: 0, border: 3.5, borderColor: t.text }));
-    if (reel.likes != null) {
-      events.push(text(compact(reel.likes, t.tr.locale), {
-        x: right + 50 + 24, y: likeY + likeH / 2, an: 4, px: 36, weight: 600, color: reel.liked ? t.accent : t.text,
-      }));
-    }
-    const lines = wrap(plain(reel.caption), 30, w, 4);
-    const lineH = 44;
-    const capTop = likeY - 48 - lines.length * lineH;
-    lines.forEach((line, i) => events.push(text(escape(line), { x: right, y: capTop + i * lineH, px: 30, color: t.muted })));
-    if (reel.user) {
-      events.push(text(escape(fit(`@${reel.user}`, 42, w, 0.56)), {
-        x: right, y: capTop - (lines.length ? 24 : 0) - 58, px: 42, weight: 600, color: t.text,
-      }));
-    }
-  }
-
-  const cx = W / 2;
-  const cy = H / 2;
-  if (isPaused) {
-    events.push(
-      circle(cx, cy, 102, { color: ON_VIDEO.dim, border: 6, borderColor: t.accent }),
-      rect(cx - 12 - 18, cy - 36, 18, 72, { color: t.accent, radius: 6 }),
-      rect(cx + 12, cy - 36, 18, 72, { color: t.accent, radius: 6 }),
-    );
-  }
-  if (pulse > 0) {
-    const size = 240 + 40 * (1 - pulse);
-    events.push(heart(cx - size / 2, cy - size * 0.46, size, { color: t.accent, opacity: pulse }));
-  }
-  return events;
 }
 
 export { wordmark };
@@ -756,7 +674,7 @@ export function radioGrid(t, { now, clock24, stations, focus }) {
     text(t.tr('radioTitle'), { x: PAD_X, y: 72 + 64, an: 1, px: 64, weight: 600, color: t.text }),
     text(t.tr('radioSub'), { x: PAD_X + titleW + 24, y: 72 + 60, an: 1, px: 30, color: t.muted }),
     text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 72 + 60, an: 3, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
-    ...keyRow(t, [['OK', t.tr('radioKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('radioKeyMove')], [t.tr('reelsKeyBack'), t.tr('reelsKeyHome')]], t.tr('radioAddHint')),
+    ...keyRow(t, [['OK', t.tr('radioKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('radioKeyMove')], [t.tr('keyBack'), t.tr('keyHome')]], t.tr('radioAddHint')),
   ];
   if (!stations.length) {
     events.push(text(t.tr('radioEmpty'), { x: W / 2, y: H / 2, an: 5, px: 39, color: t.muted }));
@@ -926,8 +844,8 @@ export function ytBrowser(t, {
     x += w + 16;
   }
   const hints = onTabs
-    ? [['◀ ▶', t.tr('ytKeySwitch')], ['▼', t.tr('ytKeyVideos')], [t.tr('reelsKeyBack'), t.tr('reelsKeyHome')]]
-    : [['OK', t.tr('ytKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('ytKeyMove')], [t.tr('reelsKeyBack'), t.tr('ytKeyLists')]];
+    ? [['◀ ▶', t.tr('ytKeySwitch')], ['▼', t.tr('ytKeyVideos')], [t.tr('keyBack'), t.tr('keyHome')]]
+    : [['OK', t.tr('ytKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('ytKeyMove')], [t.tr('keyBack'), t.tr('ytKeyLists')]];
   events.push(...keyRow(t, hints, t.tr('ytSearchHint')));
 
   const g = YT_GRID;
@@ -983,7 +901,7 @@ export function ytLogin(t, {
     text('YouTube', { x: PAD_X, y: 136, an: 1, px: 64, weight: 600, color: t.text }),
     text(escape(t.tr('ytNotSignedIn')), { x: PAD_X + titleW + 24, y: 132, an: 1, px: 30, color: t.muted }),
     text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 132, an: 3, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
-    ...keyRow(t, [[t.tr('reelsKeyBack'), t.tr('reelsKeyHome')]], t.tr('ytLoginWebHint')),
+    ...keyRow(t, [[t.tr('keyBack'), t.tr('keyHome')]], t.tr('ytLoginWebHint')),
   ];
   const cw = 1240;
   const ch = 620;
@@ -1019,13 +937,13 @@ export function ytLogin(t, {
 
 /**
  * A bar of tiles at the bottom: the four favourites (a dot in the key's
- * colour; dimmed if unset), then YouTube, Radio, game night and Reels (the
+ * colour; dimmed if unset), then YouTube, Radio and game night (the
  * arrow that opens each on the home screen). The focused tile's name and
  * what it is show above the bar. `items` from QuickMenu.items().
  */
 export function quickMenu(t, { items, focus }) {
-  const ICONS = { youtube: '▶', radio: '◀', games: '▼', reels: '▲' };
-  const NAMES = { youtube: 'quickYoutube', radio: 'quickRadio', games: 'quickGames', reels: 'quickReels' };
+  const ICONS = { youtube: '▶', radio: '◀', games: '▼' };
+  const NAMES = { youtube: 'quickYoutube', radio: 'quickRadio', games: 'quickGames' };
   const KEY_NAMES = { red: 'keyRed', green: 'keyGreen', yellow: 'keyYellow', blue: 'keyBlue' };
   const tw = 196;
   const gap = 20;

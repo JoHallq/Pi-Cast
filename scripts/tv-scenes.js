@@ -2,7 +2,6 @@
 // (fit test on the Pi). Each scene's layers are lists of ASS events, in the
 // same stacking order the app uses. Scenes without `video` sit on the
 // background color, which mpv draws itself (the app shows a backdrop image there).
-// `reel` scenes get a stand-in for the upright Reel in the previews.
 import QRCode from 'qrcode';
 import { ACCENTS } from '../src/shared/theme.js';
 import * as screens from '../src/tv/screens.js';
@@ -32,19 +31,12 @@ const homeState = {
     ],
   },
   keys: [{ hex: '#FF5D5D', name: 'Trymacs', live: true }, { hex: '#4BE3B0', name: 'BigSpin' }],
-  instagram: true,
 };
 const video = {
   title: 'Building a tiny cast receiver out of a Raspberry Pi', channel: 'Some Channel', kind: 'youtube',
   position: 724, duration: 1907, live: false,
 };
 const toastText = "Couldn't play that link";
-const reel = {
-  user: 'kitchen.stories.daily',
-  caption: 'Three-ingredient pasta in 10 minutes 🍝🔥 Save this for later! Recipe: 200 g spaghetti, 2 cloves of garlic, olive oil, chili flakes and a lot of parmesan #pasta #recipe #quickdinner #foodtok',
-  likes: 48213,
-  liked: false,
-};
 // Game night: a real Party, played into the states to show.
 function party(build) {
   const p = new Party({ log: { info() {}, warn() {}, debug() {} } });
@@ -192,7 +184,7 @@ const quickItems = [
   { id: 'green', color: '#4BE3B0', name: 'BigSpin', url: 'https://www.twitch.tv/bigspincr' },
   { id: 'yellow', color: '#FFC247', name: 'lofi', url: 'https://www.youtube.com/live/rFZHOHl-L8A' },
   { id: 'blue', color: '#6FA8FF' },
-  { id: 'youtube' }, { id: 'radio' }, { id: 'games' }, { id: 'reels' },
+  { id: 'youtube' }, { id: 'radio' }, { id: 'games' },
 ];
 
 export const scenes = {
@@ -291,7 +283,7 @@ export const scenes = {
   // German: the longest texts.
   'home-de+toast-top': {
     settings: de,
-    layers: (t) => [screens.home(t, homeState), screens.toast(t, t.tr('reelsLoggedOut'), null, { top: true, narrow: true })],
+    layers: (t) => [screens.home(t, homeState), screens.toast(t, t.tr('couldntPlay'), null, { top: true, narrow: true })],
   },
   'home+key-toast-top': {
     settings: base,
@@ -311,21 +303,11 @@ export const scenes = {
     layers: (t) => [screens.home(t, { ...homeState, panelOpen: true }),
       screens.settingsPanel(t, { settings: de, focus: 1, swatches }), screens.toast(t, t.tr('couldntPlay'))],
   },
-  reels: { settings: base, reel: true, layers: (t) => [screens.reels(t, { reel })] },
-  'reels-loading': { settings: base, layers: (t) => [screens.reels(t, { reel: null }), screens.dots(t, 0.3, screens.W / 2, screens.H / 2)] },
-  'reels-de-liked': {
-    settings: de, reel: true,
-    layers: (t) => [screens.reels(t, { reel: { ...reel, liked: true, likes: 48214, caption: 'Kurz' }, pulse: 0.8 })],
-  },
   // Worst cases: the biggest screens with a toast on top.
   'buffering+popup+toast': {
     settings: base, video: true,
     layers: (t) => [screens.loadingOverVideo(t, 'BUFFERING', video), screens.dots(t, 0),
       screens.senderPill(t, 'iPhone'), screens.toast(t, toastText)],
-  },
-  'reels-paused+like+toast': {
-    settings: de, reel: true,
-    layers: (t) => [screens.reels(t, { reel, paused: true, pulse: 1 }), screens.toast(t, t.tr('reelsLoggedOut'))],
   },
   timeline: { settings: base, video: true, layers: (t) => [screens.timeline(t, video)] },
   'timeline-live+toast': {

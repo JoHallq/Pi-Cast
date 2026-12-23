@@ -9,7 +9,7 @@ const ICON_SIZES = [180, 192, 512];
 
 /** Web app + JSON API. Live state goes out over SSE at /api/events. */
 export default function createWebServer({
-  playback, controls, settings, recent, events, remoteKey, instagram, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
+  playback, controls, settings, recent, events, remoteKey, youtube, ytBrowser, party, radio, lights, homekit, presence, lightsView, everythingOff, findPlace, getStatus, getTheme, log,
 }) {
   const app = express();
   app.disable('x-powered-by');
@@ -85,18 +85,6 @@ export default function createWebServer({
   app.post('/api/party/end', action((body, req) => party.endGame(player(req))));
   app.post('/api/party/move', action(({ action: move }, req) => party.move(player(req), move)));
   app.post('/api/party/point', action(({ value }, req) => party.point(player(req), value)));
-
-  // Instagram login. The outcome arrives over SSE ('instagram'), since a login
-  // can wait minutes for the security code.
-  app.get('/api/instagram', (req, res) => res.json(instagram.state));
-  app.post('/api/instagram/login', action(({ username, password, sessionid }) => {
-    const filled = (v) => typeof v === 'string' && v.trim().length > 0;
-    if (filled(sessionid)) return instagram.login({ sessionid });
-    if (!filled(username) || !filled(password)) throw badRequest('username and password required');
-    return instagram.login({ username, password });
-  }));
-  app.post('/api/instagram/code', action(({ code }) => instagram.code(typeof code === 'string' ? code : null)));
-  app.post('/api/instagram/logout', action(() => instagram.logout()));
 
   // YouTube with the user's Google account (the browser on the TV). The login
   // is a device code entered at google.com/device; the state also arrives over SSE ('youtube').

@@ -84,16 +84,6 @@ const SOUNDS = {
       tone(b, { at: 0.11, freq: note(91), dur: 0.7, decay: 0.22, bright: 0.35, gain: 0.8 });
     },
   },
-  // ♥ on Instagram: a quick upward pop with a sparkle.
-  like: {
-    dur: 0.45,
-    peak: 0.32,
-    build: (b) => {
-      tone(b, { freq: note(70), dur: 0.12, decay: 0.04, glide: 2.2, bright: 0.1 });
-      tone(b, { at: 0.06, freq: note(91), dur: 0.3, decay: 0.08, bright: 0.2, gain: 0.5 });
-      tone(b, { at: 0.1, freq: note(96), dur: 0.3, decay: 0.07, bright: 0.2, gain: 0.35 });
-    },
-  },
   // Errors: two soft, low notes falling. Not a buzzer.
   error: {
     dur: 0.7,

@@ -14,7 +14,6 @@ const LAYERS = {
   home: { id: 2, z: 1 },
   loading: { id: 7, z: 2 },
   dots: { id: 8, z: 3 },
-  reels: { id: 9, z: 4 },
   side: { id: 10, z: 4 }, // a YouTube comment, over the video
   popup: { id: 3, z: 5 },
   pause: { id: 4, z: 6 },
@@ -36,8 +35,6 @@ const DOTS_CYCLE_MS = 1200;
 // Short stalls don't get the buffering card.
 const BUFFERING_MS = 1000;
 const UNHOLD_MS = 400;
-// The big heart after a like fades out over this long.
-const PULSE_MS = 700;
 // How long the power row waits for its second OK.
 const POWER_CONFIRM_MS = 4000;
 // Layer changes kept for the overflow snapshot.
@@ -45,17 +42,17 @@ const HISTORY = 30;
 
 /**
  * Everything drawn on the TV: home screen, loading, now-playing pop-ups,
- * pause screen, settings panel, Reels, AirPlay and toasts. Redraws only when something
+ * pause screen, settings panel, AirPlay and toasts. Redraws only when something
  * visible changes, since every redraw costs CPU on a Pi 3.
  * `powerOff`: called by the settings panel's power row.
  */
 export default class Tv {
   constructor({
-    mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
+    mpv, playback, cast, settings, sounds, weather, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
     ytComments, radio, youtube, ytBrowser, quickMenu,
   }) {
     Object.assign(this, {
-      mpv, playback, cast, settings, sounds, reels, weather, instagram, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
+      mpv, playback, cast, settings, sounds, weather, airplay, twitchLive, youtubeLive, party, log, remote, powerOff,
       ytComments, radio, youtube, ytBrowser, quickMenu,
     });
     this.cover = { image: null, want: null }; // AirPlay's cover: the image and its bitmap
@@ -110,14 +107,11 @@ export default class Tv {
       this.render();
     });
     cast.on('change', () => this.render());
-    this.reels.on('change', () => this.render());
     this.party.on('change', () => this.render());
     for (const m of [this.ytComments, this.radio, this.ytBrowser, this.quickMenu, this.youtube]) m.on('change', () => this.render());
     this.weather.on('change', () => this.render());
     this.twitchLive.on('change', () => this.render());
     this.youtubeLive.on('change', () => this.render());
-    // The ▲ Instagram hint shows while logged in.
-    this.instagram.on('change', () => this.render());
     this.airplay.on('change', (state) => {
       if (state.cover !== this.cover.image) this.#prepareCover(state.cover);
       this.render();
@@ -133,11 +127,10 @@ export default class Tv {
     this.render();
   }
 
-  /** 'home' | 'loading' | 'buffering' | 'playing' | 'paused' | 'reels' | 'games' | 'radioList' | 'radio' | 'youtube' | 'airplay' */
+  /** 'home' | 'loading' | 'buffering' | 'playing' | 'paused' | 'games' | 'radioList' | 'radio' | 'youtube' | 'airplay' */
   screen() {
     const p = this.mpv.props;
     const { source, loading, background } = this.playback;
-    if (this.reels.active) return 'reels';
     // Game night stays open under a video and comes back after it; AirPlay music plays on under it.
     if (!source && this.party.active) return 'games';
     if (!source && this.radio.active) return 'radioList';
@@ -262,7 +255,6 @@ export default class Tv {
 
   async #onStarted() {
     const { mpv } = this;
-    if (this.reels.active) return; // Reels show their own info
     let quality = null;
     try {
       const [height, fps] = await Promise.all([mpv.get('height'), mpv.get('container-fps').catch(() => null)]);
@@ -343,7 +335,7 @@ export default class Tv {
 
     // The home screen's backdrop is mpv's own background color: a full-screen
     // overlay would take half of the Pi 3's overlay texture (see screens.js).
-    await this.#setBackground(onHome || ['loading', 'reels', 'games', 'radioList', 'radio', 'youtube', 'airplay'].includes(screen) ? t.bg : '#000000');
+    await this.#setBackground(onHome || ['loading', 'games', 'radioList', 'radio', 'youtube', 'airplay'].includes(screen) ? t.bg : '#000000');
     this.#updateBackdrop();
     // AirPlay's progress redraws every second, so its backdrop holds still like the panel's;
     // the radio grid redraws on every key, like the panel.
@@ -354,7 +346,7 @@ export default class Tv {
     const comments = this.ytComments.open && screen === 'playing';
 
     const layers = {
-      home: null, loading: null, reels: null, side: null, popup: null, pause: null, panel: null, toast: null,
+      home: null, loading: null, side: null, popup: null, pause: null, panel: null, toast: null,
     };
     const sender = status.owner === 'cast' ? this.cast.senders()[0] : null;
     if (overVideo) {
@@ -374,7 +366,6 @@ export default class Tv {
         keys: Object.entries(KEY_COLORS).filter(([color]) => s.shortcuts[color]).map(([color, hex]) => ({
           hex, name: s.shortcuts[color].name, live: this.twitchLive.isLive(s.shortcuts[color].url) || this.youtubeLive.isLive(s.shortcuts[color].url),
         })),
-        instagram: !!this.instagram.state.user,
       });
     }
     // AirPlay takes the home screen's layer; the position runs on locally between updates.
@@ -444,14 +435,6 @@ export default class Tv {
     if (this.sender) popup.push(...screens.senderPill(t, this.sender.name, fade(this.sender.until)));
     if (popup.length) layers.popup = popup;
     if (screen === 'paused') layers.pause = screens.paused(t, status);
-    const pulse = screen === 'reels' ? 1 - (now - this.reels.likedAt) / PULSE_MS : 0;
-    if (screen === 'reels') {
-      layers.reels = screens.reels(t, {
-        reel: this.reels.current,
-        paused: !!status.url && !status.loading && !!p.pause,
-        pulse: Math.max(0, pulse),
-      });
-    }
     if (this.quickMenu.open) layers.panel = screens.quickMenu(t, { items: this.quickMenu.items(), focus: this.quickMenu.focus });
     else if (this.panel.open) {
       const ids = Object.keys(ACCENTS);
@@ -490,10 +473,7 @@ export default class Tv {
       || (screen !== 'youtube' && this.playback.holds.has('youtube'))) {
       this.unholdTimer = setTimeout(unhold, UNHOLD_MS);
     }
-    // Reels: the dots sit in the middle, where the next Reel will be.
-    const reelLoading = screen === 'reels' && (!this.reels.current || status.loading);
-    this.#animateDots(screen === 'loading' || screen === 'buffering' || reelLoading ? t : null,
-      screen === 'reels' ? screens.H / 2 : undefined);
+    this.#animateDots(screen === 'loading' || screen === 'buffering' ? t : null);
 
     // Thumbnail: only while the card is fully visible (bitmaps can't fade).
     const thumb = screen === 'airplay' ? this.cover.want
@@ -505,9 +485,7 @@ export default class Tv {
     // Wake up again for fades and expiries.
     const deadlines = [this.card?.until, this.timeline?.until, this.sender?.until, this.message?.until].filter(Boolean);
     clearTimeout(this.timer);
-    if (pulse > 0) {
-      this.timer = setTimeout(() => this.render(), 120);
-    } else if (screen === 'airplay' && air.playing && air.duration) {
+    if (screen === 'airplay' && air.playing && air.duration) {
       // The progress, once a second.
       this.timer = setTimeout(() => this.render(), 1000 - ((now - air.at) % 1000) + 20);
     } else if (deadlines.length) {

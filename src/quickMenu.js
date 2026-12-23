@@ -2,14 +2,14 @@ import { EventEmitter } from 'node:events';
 import { KEY_COLORS } from './shared/theme.js';
 
 // After the four favourites: the places the home screen's arrows lead to.
-const PLACES = ['youtube', 'radio', 'games', 'reels'];
+const PLACES = ['youtube', 'radio', 'games'];
 
 /**
  * The quick menu on ⓘ (docs/YOUTUBE-BROWSER.md, design Q2): a bar of tiles
- * at the bottom with the four favourites and YouTube, Radio, game night and
- * Reels. The Apple TV remote in Control Center has no colour keys, so this
+ * at the bottom with the four favourites and YouTube, Radio and game
+ * night. The Apple TV remote in Control Center has no colour keys, so this
  * is its way to the favourites. ◀ ▶ move, OK starts, Back or ⓘ closes.
- * `run(id)`: 'red' | 'green' | 'yellow' | 'blue' | 'youtube' | 'radio' | 'games' | 'reels'.
+ * `run(id)`: 'red' | 'green' | 'yellow' | 'blue' | 'youtube' | 'radio' | 'games'.
  *
  * Events: 'change'
  */

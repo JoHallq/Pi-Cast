@@ -8,9 +8,8 @@ An ad-free "Chromecast" for a Raspberry Pi 3. It shows up as a cast target in th
 - **Game night:** Vier gewinnt (Connect Four), Tic-Tac-Toe, Eins! (a card game like Uno, for 2–6) and chess on the TV, played from your phones: scan the QR code on the TV (▼ on the home screen) or tap the games button in the web app. Play against each other or against pi·cast at five levels (in chess that is Stockfish, from roughly beginner to far beyond any human).
 - **Radio:** ◀ on the home screen opens your stations, OK plays one, with the song that's on and the colour loop behind it. Add stations in the web app (Settings → Radio stations, a search of radio-browser.info).
 - **YouTube on the TV:** ▶ on the home screen opens your own YouTube: "Für dich", your subscriptions and "Weiterschauen" (where you left off), with thumbnails, picked with the remote. Sign in once with the code it shows (google.com/device on the phone). Search from the web app's "YouTube" field; the results open on the TV. pi-cast signs in like a TV app through YouTube's TV client; it only reads, but it isn't an official client.
-- **Quick menu (ⓘ):** the ⓘ button of the Apple TV remote in the iPhone's Control Center (which has no colour keys) opens a bar with the four favourites, YouTube, Radio, game night and Reels.
+- **Quick menu (ⓘ):** the ⓘ button of the Apple TV remote in the iPhone's Control Center (which has no colour keys) opens a bar with the four favourites, YouTube, Radio and game night.
 - **YouTube comments:** ▼ during a video shows the top comments one at a time; ▲ ▼ step through them, Back closes.
-- **Instagram Reels:** scroll through the Reels tab on the TV with the remote's arrow keys and like with OK. Use a second account: this goes through Instagram's private app API, which Instagram doesn't allow, so the account can get locked.
 - **TV:** animated boot splash, a home screen with a clock, now-playing pop-ups, a pause screen and a settings panel. Soft menu sounds and an optional startup sound. No Linux text on screen.
 
 What it can't do: Netflix or other DRM services, and casting from the Twitch app (Google only allows certified Cast devices).
@@ -40,7 +39,7 @@ sudo reboot
 
 The installer takes 10–20 minutes on a Pi 3. You can run it again at any time, for example after a `git pull`. It skips what's already done, and it backs up every system file it changes to `/var/backups/picast/`.
 
-What it sets up: mpv, ffmpeg, Node.js 22, yt-dlp, streamlink and instagrapi (in `.venv/`), shairport-sync for AirPlay, the fonts, the SponsorBlock script, a `picast` service that starts at boot, a daily yt-dlp/streamlink update (YouTube breaks old versions regularly), Wi-Fi power saving turned off, and the boot splash.
+What it sets up: mpv, ffmpeg, Node.js 22, yt-dlp and streamlink (in `.venv/`), shairport-sync for AirPlay, the fonts, the SponsorBlock script, a `picast` service that starts at boot, a daily yt-dlp/streamlink update (YouTube breaks old versions regularly), Wi-Fi power saving turned off, and the boot splash.
 
 **Optional: the drifting home background.** The Pi paints a still background itself. The animated one is a set of video loops, one per accent color, too slow to make on a Pi 3. Render them on a computer with Node.js and ffmpeg (about 20 s and 50 MB each, about 500 MB in all), then copy them over:
 
@@ -59,12 +58,6 @@ Pi-Cast picks them up the next time it starts or the accent changes, while "Anim
 2. Tap **Share → Add to Home Screen**.
 
 You get the remote (play/pause, ±10 s, volume, "Play a link", Recent) and all settings (accent color, animations, sounds, language (English/German), device name, Twitch quality, SponsorBlock, clock, the weather's place for the home screen, the colour-key favourites, radio stations, TV remote options, including sleeping while the TV is off).
-
-### Instagram
-
-In the web app, open Settings → Instagram and log in. If Instagram sends a security code, a box for it appears. pi-cast keeps the session in `data/instagram.json`, never the password.
-
-Logging in with a password often fails at the moment with "your version of Instagram is out of date" (an [instagrapi bug](https://github.com/subzeroid/instagrapi/issues/2807)). Then use **Login not working?**: log in on instagram.com in a browser on a computer, open the developer tools (F12) → Application → Cookies → `https://www.instagram.com`, and paste the value of `sessionid`. Don't log out in that browser afterwards, or the session ends.
 
 ### Music (AirPlay)
 
@@ -98,14 +91,14 @@ Tap **Cast** in the YouTube app and pick **Pi-Cast** (or the name you set). If i
 
 TV remote keys:
 
-| Key | Home screen | Settings panel | During playback | Instagram Reels |
-|---|---|---|---|---|
-| OK | open settings | change value | play / pause | like / unlike |
-| ◀ ▶ | ◀ opens radio, ▶ opens YouTube | change value | −10 s / +10 s (shows the timeline) | −5 s / +5 s |
-| ▲ ▼ | ▲ opens Instagram Reels, ▼ opens game night | move between rows | ▲ shows the timeline for a few seconds, ▼ the YouTube comments | previous / next Reel |
-| Back | | close | stop | back to home (AirPlay: end it) |
-| Play, Pause, Stop, ⏪ ⏩ | | | what they say | what they say |
-| Red, green, yellow, blue | play that key's favourite | play that key's favourite | switch to that key's favourite | switch to that key's favourite |
+| Key | Home screen | Settings panel | During playback |
+|---|---|---|---|
+| OK | open settings | change value | play / pause |
+| ◀ ▶ | ◀ opens radio, ▶ opens YouTube | change value | −10 s / +10 s (shows the timeline) |
+| ▲ ▼ | ▼ opens game night | move between rows | ▲ shows the timeline for a few seconds, ▼ the YouTube comments |
+| Back | AirPlay: end it | close | stop |
+| Play, Pause, Stop, ⏪ ⏩ | | | what they say |
+| Red, green, yellow, blue | play that key's favourite | play that key's favourite | switch to that key's favourite |
 
 In the YouTube browser, the arrows move between videos, OK or ⏯ plays one (from "Weiterschauen" where you left off), ▲ from the top row reaches the lists at the top (◀ ▶ switch them), and Back goes to the lists, then home. After the video it comes back.
 
