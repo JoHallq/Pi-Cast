@@ -24,8 +24,8 @@ export async function buildSplash(settings, outDir = SPLASH_DIR) {
   };
 
   // Sizes at 1080p; the script scales them to the real screen.
-  await put('wordmark.png', svg(520, 180, `<text x="260" y="128" text-anchor="middle" font-family="Sora" font-weight="600"
-    font-size="132" letter-spacing="-2.6" fill="${t.text}">pi<tspan fill="${t.accent}">·</tspan>cast</text>`));
+  await put('wordmark.png', svg(520, 180, `<text x="260" y="128" text-anchor="middle" font-family="Roboto" font-weight="500"
+    font-size="120" fill="${t.text}">pi-cast</text>`));
   // One dot at its largest (13 px, like screens.dots()); the script scales and fades it.
   const dot = (color) => {
     const { r, g, b } = parseColor(color);
@@ -33,8 +33,8 @@ export async function buildSplash(settings, outDir = SPLASH_DIR) {
   };
   await put('dot.png', dot(t.text));
   await put('dot-accent.png', dot(t.accent));
-  await put('status.png', svg(360, 48, `<text x="180" y="36" text-anchor="middle" font-family="Sora"
-    font-size="33" letter-spacing="2.6" fill="${t.muted}">${xml(translator(settings.language)('startingUp'))}</text>`));
+  await put('status.png', svg(360, 48, `<text x="180" y="36" text-anchor="middle" font-family="Roboto"
+    font-size="32" fill="${t.muted}">${xml(translator(settings.language)('startingUp'))}</text>`));
   // From older versions; the install helper copies every PNG.
   for (const old of ['glow-a.png', 'glow-b.png', 'dots.png']) fs.rmSync(path.join(outDir, old), { force: true });
 

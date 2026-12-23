@@ -2,7 +2,7 @@ import { PLAYER_COLORS } from '/shared/theme.js';
 import { germanSan, GLYPHS } from '/shared/chessNotation.js';
 
 // Game night on the phone (#games): join with a name and colour, the lobby
-// (the host adds pi·cast, picks and starts a game) and the controllers.
+// (the host adds pi-cast, picks and starts a game) and the controllers.
 // The server's party state arrives over SSE as 'party' (see games/party.js).
 
 const $ = (id) => document.getElementById(id);

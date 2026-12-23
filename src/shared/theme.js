@@ -17,12 +17,12 @@ export const ACCENTS = {
 /** Text color on accent-colored backgrounds. */
 export const ON_ACCENT = '#0A0C10';
 
-// The look (Aurora). There used to be Midnight and Studio styles too.
+// The look: neutral greys and little rounding, like the web app and the home's dashboard.
 export const STYLE = {
-  bg: '#0C0B14', phone: '#0F0E1A', text: '#F5F3FF', muted: '#A9A6C4',
+  bg: '#0B0B0B', phone: '#0B0B0B', text: '#EFEFEF', muted: '#9C9C9C',
   surface: 'rgba(255,255,255,0.07)', line: 'rgba(255,255,255,0.10)', dim: 'rgba(255,255,255,0.16)',
-  glass: 'rgba(16,14,30,0.72)', iconBg: '#15132A',
-  radius: 20, small: 12, pill: 999,
+  glass: 'rgba(25,25,25,0.72)', iconBg: '#191919',
+  radius: 12, small: 8, pill: 12,
 };
 
 /** The TV remote's colour keys (favourite shortcuts), in remote order, with their dot colors. */
@@ -32,7 +32,7 @@ export const KEY_COLORS = { red: '#FF5D5D', green: '#4BE3B0', yellow: '#FFC247',
 export const PLAYER_COLORS = ['#FF7A59', '#FFC247', '#6FA8FF', '#4BE3B0', '#FF7EB6', '#B6F25A'];
 
 /** Radio station tiles, by the station's place in the list (TV and web app). */
-export const STATION_COLORS = ['#FFC247', '#FF7A59', '#6FA8FF', '#4BE3B0', '#FF7EB6', '#FF5D5D', '#E6ECF2', '#A898FF'];
+export const STATION_COLORS = ['#FFC247', '#FF7A59', '#6FA8FF', '#4BE3B0', '#FF7EB6', '#FF5D5D', '#E6ECF2', '#338CED'];
 
 export const TWITCH_QUALITIES = ['1080p60', '720p60', '720p', '480p'];
 

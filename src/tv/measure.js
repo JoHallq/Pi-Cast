@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from '../config.js';
 
-// The Sora weights the TV uses, by CSS weight.
-const FILES = { 400: 'Sora-Regular.ttf', 600: 'Sora-SemiBold.ttf' };
+// The Roboto files the TV uses, by CSS weight (600 is drawn as Medium, see ass.js).
+const FILES = { 400: 'Roboto-Regular.ttf', 500: 'Roboto-Medium.ttf', 600: 'Roboto-Medium.ttf', 700: 'Roboto-Bold.ttf' };
 const fonts = {};
 
 /**
@@ -53,8 +53,8 @@ function readFont(file) {
 }
 
 /**
- * Rendered width in px of `text` in Sora at CSS size `px` and `weight`
- * (400 or 600), plus `spacing` px per character; null if the font can't be
+ * Rendered width in px of `text` in Roboto at CSS size `px` and `weight`
+ * (400 to 700), plus `spacing` px per character; null if the font can't be
  * read, so callers fall back to an estimate.
  */
 export function measure(text, px, { weight = 400, spacing = 0 } = {}) {

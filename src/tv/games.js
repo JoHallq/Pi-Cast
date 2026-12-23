@@ -18,23 +18,23 @@ const PAD_Y = 84;
 const glass = (x, y, w, h, r, selected, t) => rect(x, y, w, h, selected
   ? { color: '#FFFFFF', opacity: 0.10, radius: r, border: 4, borderColor: t.accent }
   : { color: '#FFFFFF', opacity: 0.055, radius: r, border: 2, borderColor: '#FFFFFF', borderOpacity: 0.16 });
-const smallLabel = (t, s, x, y, opts = {}) => text(escape(s.toLocaleUpperCase(t.tr.locale)), {
-  x, y, an: 7, px: 28, weight: 600, spacing: 3.6, color: t.accent, ...opts,
+const smallLabel = (t, s, x, y, opts = {}) => text(escape(s), {
+  x, y, an: 7, px: 28, weight: 600, color: t.muted, ...opts,
 });
 /** "OK Start      Back Home": keys in the text colour, what they do in muted. */
 const hints = (t, parts, y = H - 56) => text(parts.map(([k, s]) => `{${paint(t.text)}}${escape(k)}{${paint(t.muted)}} ${escape(s)}`).join('      '), {
   x: W / 2, y, an: 2, px: 28, color: t.muted,
 });
-const botName = (t, color = t.text) => `pi${span('·', t.accent)}${span('cast', color)}`;
-const nameOf = (t, p, px, maxW, color = t.text) => (p.bot ? `pi${span('·', t.accent)}${span(escape(p.name.slice('pi·'.length)), color)}`
+const botName = (t, color = t.text) => span('pi-cast', color);
+const nameOf = (t, p, px, maxW, color = t.text) => (p.bot ? `${span(escape(p.name), color)}`
   : escape(fit(p.name, px, maxW)));
 
-/** A round avatar: the player's initial on their colour; pi·cast's is dark with an accent ring. */
+/** A round avatar: the player's initial on their colour; pi-cast's is dark with an accent ring. */
 function avatar(t, cx, cy, r, p) {
   if (p.bot) {
     return [
       circle(cx, cy, r, { color: t.iconBg, border: 3, borderColor: t.accent }),
-      text(`pi${span('·', t.accent)}`, { x: cx, y: cy + 2, an: 5, px: r * 0.62, weight: 600, color: t.text }),
+      text('pi', { x: cx, y: cy + 2, an: 5, px: r * 0.62, weight: 600, color: t.text }),
     ];
   }
   return [
@@ -130,14 +130,14 @@ export function lobby(t, view, qr) {
     if (!p) {
       ev.push(
         circle(x, y, r, { color: '#FFFFFF', opacity: 0.04, border: 3, borderColor: '#FFFFFF', borderOpacity: 0.22 }),
-        text('+', { x, y: y - 4, an: 5, px: r * 0.9, weight: 300, color: t.muted }),
+        text('+', { x, y: y - 4, an: 5, px: r * 0.9, weight: 400, color: t.muted }),
       );
       break;
     }
     ev.push(...avatar(t, x, y, r, p));
-    ev.push(text(nameOf(t, p, 34, 2 * r + gap - 12), { x, y: y + r + 24, an: 8, px: 34, weight: 600, color: p.bot ? t.muted : t.text }));
-    const tag = p.bot ? `${t.tr('gamesComputer')} · ${p.bot}` : p.id === view.hostId ? t.tr('gamesHost') : '';
-    if (tag) ev.push(text(escape(tag.toLocaleUpperCase(t.tr.locale)), { x, y: y + r + 74, an: 8, px: 20, weight: 600, spacing: 3, color: t.muted }));
+    ev.push(text(nameOf(t, p, 34, 2 * r + gap - 12), { x, y: y + r + 24, an: 8, px: 32, weight: 600, color: p.bot ? t.muted : t.text }));
+    const tag = p.bot ? `${t.tr('gamesComputer')} – ${p.bot}` : p.id === view.hostId ? t.tr('gamesHost') : '';
+    if (tag) ev.push(text(escape(tag), { x, y: y + r + 74, an: 8, px: 24, weight: 600, color: t.muted }));
     x += 2 * r + gap;
   }
 
@@ -150,7 +150,7 @@ export function lobby(t, view, qr) {
     const gx = sx + i * (sw + sgap);
     ev.push(glass(gx, sy, sw, 150, 36, g.id === view.selected, t));
     ev.push(...icons[g.id](t, gx + 28, sy + 30, 90));
-    ev.push(text(escape(t.tr(`game_${g.id}`)), { x: gx + 146, y: sy + 58, an: 4, px: 34, weight: 600, color: t.text }));
+    ev.push(text(escape(t.tr(`game_${g.id}`)), { x: gx + 146, y: sy + 58, an: 4, px: 32, weight: 600, color: t.text }));
     const players = g.min === g.max ? t.tr('gamesPlayers', { n: g.max }) : t.tr('gamesPlayersRange', { min: g.min, max: g.max });
     ev.push(text(escape(players), { x: gx + 146, y: sy + 102, an: 4, px: 24, color: t.muted }));
   });
@@ -167,16 +167,16 @@ function side(t, cx, p, { turn, piece, wins }) {
   const ev = [];
   if (turn) ev.push(ring(cx, cy, r + 14, 5, t.accent));
   ev.push(...avatar(t, cx, cy, r, p));
-  ev.push(text(nameOf(t, p, 44, 400), { x: cx, y: cy + r + 40, an: 8, px: 44, weight: 600, color: t.text }));
+  ev.push(text(nameOf(t, p, 44, 400), { x: cx, y: cy + r + 40, an: 8, px: 40, weight: 600, color: t.text }));
   ev.push(...piece(cx, cy + r + 140));
   if (turn) {
     if (p.bot) {
       ev.push(text(escape(t.tr('gamesThinking')), { x: cx, y: cy + r + 224, an: 5, px: 28, color: t.muted }));
     } else {
-      const label = t.tr('gamesTurn').toLocaleUpperCase(t.tr.locale);
+      const label = t.tr('gamesTurn');
       const w = Math.max(200, label.length * 22 * 0.75 + 64);
       ev.push(rect(cx - w / 2, cy + r + 196, w, 56, { color: t.accent, radius: 28 }));
-      ev.push(text(escape(label), { x: cx, y: cy + r + 224, an: 5, px: 22, weight: 600, spacing: 3, color: ON_ACCENT }));
+      ev.push(text(escape(label), { x: cx, y: cy + r + 224, an: 5, px: 24, weight: 600, color: ON_ACCENT }));
     }
   }
   ev.push(text(`{${paint(t.muted)}}${escape(t.tr('gamesWins'))} {${paint(t.text)}}${wins}`, { x: cx, y: cy + r + 300, an: 5, px: 28, weight: 500 }));
@@ -199,7 +199,7 @@ function result(t, view, players, y) {
     rect(W / 2 - 330, y, 660, 104, {
       color: t.accent, opacity: 0.18, radius: 52, border: 2, borderColor: t.accent, borderOpacity: 0.5,
     }),
-    text(escape(fit(msg, 44, 600)), { x: W / 2, y: y + 52, an: 5, px: 44, weight: 600, color: t.text }),
+    text(escape(fit(msg, 44, 600)), { x: W / 2, y: y + 52, an: 5, px: 40, weight: 600, color: t.text }),
     hints(t, [['OK', t.tr('gamesAgain')], [t.tr('keyBack'), t.tr('gamesToLobby')]]),
   ];
 }
@@ -294,7 +294,7 @@ function tictactoe(t, view) {
 
 export const CARD_COLORS = { r: '#FF5D5D', y: '#FFC247', g: '#4BE3B0', b: '#6FA8FF' };
 const SYMBOL = { skip: '⊘', rev: '⇄' };
-/** What's printed on a card: the number, +2/+4, or a symbol (DejaVu has them, Sora doesn't). */
+/** What's printed on a card: the number, +2/+4, or a symbol (DejaVu has them, Roboto doesn't). */
 const face = (value) => (value === 'wild' ? '' : SYMBOL[value] ?? value);
 
 /** Wraps an event in a rotation of `deg` around (ox, oy). */
@@ -307,7 +307,7 @@ function card(t, x, y, w, h, c, deg = 0) {
   const r = w * 0.12;
   const wild = c.color == null;
   const ev = [
-    rect(x, y, w, h, { color: wild ? '#1B1834' : CARD_COLORS[c.color], radius: r }),
+    rect(x, y, w, h, { color: wild ? '#141414' : CARD_COLORS[c.color], radius: r }),
     rect(x + w * 0.07, y + w * 0.07, w * 0.86, h - w * 0.14, {
       color: '#000000', opacity: 0, radius: r * 0.6, border: Math.max(2, w * 0.012), borderColor: '#FFFFFF', borderOpacity: 0.5,
     }),
@@ -319,7 +319,7 @@ function card(t, x, y, w, h, c, deg = 0) {
     });
   }
   const label = face(c.value);
-  const font = SYMBOL[c.value] ? 'DejaVu Sans' : 'Sora';
+  const font = SYMBOL[c.value] ? 'DejaVu Sans' : 'Roboto';
   if (label) {
     // A wild's middle is its four colours; the value goes in the corner only.
     if (!wild) ev.push(text(escape(label), { x: ox, y: oy + 2, an: 5, px: w * (label.length > 1 ? 0.36 : 0.5), weight: 700, font, color: '#FFFFFF' }));
@@ -330,7 +330,7 @@ function card(t, x, y, w, h, c, deg = 0) {
 
 function cardBack(t, x, y, w, h) {
   return [
-    rect(x, y, w, h, { color: '#1B1834', radius: w * 0.12, border: 3, borderColor: t.accent, borderOpacity: 0.7 }),
+    rect(x, y, w, h, { color: '#141414', radius: w * 0.12, border: 3, borderColor: t.accent, borderOpacity: 0.7 }),
     text(`Eins${span('!', t.accent)}`, { x: x + w / 2, y: y + h / 2, an: 5, px: w * 0.24, weight: 700, color: t.text }),
   ];
 }
@@ -363,19 +363,19 @@ function eins(t, view) {
       ? { color: '#FFFFFF', opacity: 0.10, radius: 70, border: 4, borderColor: t.accent }
       : { color: '#FFFFFF', opacity: 0.055, radius: 70, border: 2, borderColor: '#FFFFFF', borderOpacity: 0.16 }));
     ev.push(...avatar(t, x + 70, py + 70, 46, p));
-    ev.push(text(nameOf(t, p, 34, pw - 150), { x: x + 134, y: py + 50, an: 4, px: 34, weight: 600, color: t.text }));
+    ev.push(text(nameOf(t, p, 34, pw - 150), { x: x + 134, y: py + 50, an: 4, px: 32, weight: 600, color: t.text }));
     const place = s.finished.indexOf(i) + 1;
     let sub = t.tr(s.counts[i] === 1 ? 'einsOneCard' : 'einsCards', { n: s.counts[i] });
     if (place) sub = t.tr('einsPlace', { n: place });
     else if (turn && p.bot) sub = t.tr('gamesThinking');
-    ev.push(text(escape(sub), { x: x + 134, y: py + 94, an: 4, px: 26, weight: place ? 600 : 400, color: place ? t.accent : t.muted }));
+    ev.push(text(escape(sub), { x: x + 134, y: py + 94, an: 4, px: 28, weight: place ? 600 : 400, color: place ? t.accent : t.muted }));
     if (s.counts[i] === 1 && s.called[i]) {
       ev.push(rect(x + pw - 110, py - 22, 120, 48, { color: CARD_COLORS.r, radius: 24 }));
-      ev.push(text('EINS!', { x: x + pw - 50, y: py + 2, an: 5, px: 22, weight: 700, spacing: 2, color: '#FFFFFF' }));
+      ev.push(text('EINS!', { x: x + pw - 50, y: py + 2, an: 5, px: 24, weight: 700, color: '#FFFFFF' }));
     }
   });
   if (s.over) return [...ev, ...standings(t, players, s.finished)];
-  ev.push(text(`{${paint(t.muted)}}${escape(t.tr('einsDirection'))} ${s.dir > 0 ? '→' : '←'}`, { x: W - PAD_X, y: py + 190, an: 9, px: 26, weight: 500 }));
+  ev.push(text(`{${paint(t.muted)}}${escape(t.tr('einsDirection'))} ${s.dir > 0 ? '→' : '←'}`, { x: W - PAD_X, y: py + 190, an: 9, px: 28, weight: 500 }));
 
   // The table: the draw pile, the pile's top two cards, the colour and an open stack.
   const cw = 230;
@@ -388,7 +388,7 @@ function eins(t, view) {
   ev.push(...card(t, W / 2 + 70, cy, cw, ch, topCard, tilt(topCard)));
   const dx = W / 2 + 70 + cw + 130;
   ev.push(circle(dx, cy + 120, 36, { color: CARD_COLORS[s.color] }));
-  ev.push(text(escape(t.tr(`einsColor_${s.color}`).toLocaleUpperCase(t.tr.locale)), { x: dx, y: cy + 184, an: 8, px: 22, weight: 600, spacing: 3, color: t.muted }));
+  ev.push(text(escape(t.tr(`einsColor_${s.color}`)), { x: dx, y: cy + 184, an: 8, px: 24, weight: 600, color: t.muted }));
   if (s.pending) ev.push(text(`+${s.pending}`, { x: dx, y: cy + 290, an: 5, px: 72, weight: 700, color: CARD_COLORS.r }));
 
   // What just happened, and whose turn it is.
@@ -398,13 +398,13 @@ function eins(t, view) {
   if (l?.type === 'play') {
     line = t.tr('einsPlays', { name: who(l.seat), card: `{${paint(l.card.color ? CARD_COLORS[l.card.color] : t.text)}}${escape(cardName(t.tr, l.card))}{${paint(t.muted)}}` });
     if (l.card.color == null) line += ` → {${paint(CARD_COLORS[l.color])}}${escape(t.tr(`einsColor_${l.color}`))}{${paint(t.muted)}}`;
-    if (l.penalty) line += ` · ${escape(t.tr('einsForgot'))}`;
-    if (l.place) line += ` · {${paint(t.accent)}}${escape(t.tr('einsPlace', { n: l.place }))}{${paint(t.muted)}}`;
+    if (l.penalty) line += ` – ${escape(t.tr('einsForgot'))}`;
+    if (l.place) line += ` – {${paint(t.accent)}}${escape(t.tr('einsPlace', { n: l.place }))}{${paint(t.muted)}}`;
   } else if (l?.type === 'draw') {
     line = escape(t.tr(l.n === 1 ? 'einsDrawsOne' : 'einsDraws', { name: who(l.seat), n: l.n }));
   }
   const turnText = `{${paint(t.text)}}${escape(t.tr('gamesTheirTurn', { name: who(g.turn) }))}`;
-  ev.push(text([line, turnText].filter(Boolean).join(` {${paint(t.muted)}}· `), { x: W / 2, y: cy + ch + 90, an: 5, px: 34, color: t.muted }));
+  ev.push(text([line, turnText].filter(Boolean).join(` {${paint(t.muted)}}– `), { x: W / 2, y: cy + ch + 90, an: 5, px: 32, color: t.muted }));
   ev.push(hints(t, [[t.tr('keyBack'), t.tr('gamesEnd')]]));
   return ev;
 }
@@ -440,10 +440,10 @@ function mix(a, b, k) {
 const AMBER = '#FFC247';
 const RED = '#FF5D5D';
 const WHITE_PIECE = '#FFFFFF';
-const BLACK_PIECE = '#1B1834';
+const BLACK_PIECE = '#141414';
 
 /** A piece glyph (DejaVu Sans) centred on (cx, cy), `size` px tall: filled in `fill` with an `edge` outline. */
-function piece(cx, cy, size, color, type, fill = color === 'w' ? WHITE_PIECE : BLACK_PIECE, edge = color === 'w' ? '#1B1834' : '#F5F3FF') {
+function piece(cx, cy, size, color, type, fill = color === 'w' ? WHITE_PIECE : BLACK_PIECE, edge = color === 'w' ? '#141414' : '#F5F3FF') {
   const bord = Math.max(1.5, size * (color === 'w' ? 0.03 : 0.022));
   return text(`{\\bord${bord.toFixed(1)}${paint(edge, 0.95, 3)}}${GLYPHS[type]}`, {
     x: cx, y: cy + size * 0.04, an: 5, px: size, font: 'DejaVu Sans', color: fill,
@@ -486,8 +486,8 @@ function chessBoard(t, s) {
   for (let i = 0; i < 8; i++) {
     // In the other square colour: a8 is light, a1 dark.
     const other = (k) => (k % 2 === 0 ? dark : light);
-    ev.push(text(String(8 - i), { x: bx + 7, y: by + i * S + 5, an: 7, px: 18, weight: 600, color: other(i), opacity: 0.9 }));
-    ev.push(text(String.fromCharCode(97 + i), { x: bx + i * S + S - 7, y: by + 8 * S - 4, an: 3, px: 18, weight: 600, color: other(i + 1), opacity: 0.9 }));
+    ev.push(text(String(8 - i), { x: bx + 7, y: by + i * S + 5, an: 7, px: 24, weight: 600, color: other(i), opacity: 0.9 }));
+    ev.push(text(String.fromCharCode(97 + i), { x: bx + i * S + S - 7, y: by + 8 * S - 4, an: 3, px: 24, weight: 600, color: other(i + 1), opacity: 0.9 }));
   }
   s.board.forEach((p, i) => {
     if (p) ev.push(piece(bx + (i % 8) * S + S / 2, by + Math.floor(i / 8) * S + S / 2, S * 0.8, p[0], p[1]));
@@ -519,17 +519,17 @@ function chessPlayer(t, view, p, seat, y, h) {
     ev.push(piece(cx, y + 190, 40, color === 'w' ? 'b' : 'w', type));
     cx += step;
   });
-  if (lead > 0) ev.push(text(`+${lead}`, { x: cx + (taken.length ? 18 : -20), y: y + 190, an: 4, px: 30, weight: 600, color: t.text }));
+  if (lead > 0) ev.push(text(`+${lead}`, { x: cx + (taken.length ? 18 : -20), y: y + 190, an: 4, px: 32, weight: 600, color: t.text }));
   if (s.offer === seat) {
     ev.push(text(`{${paint(AMBER)}}● {${paint(t.text)}}${escape(t.tr('chessOffers'))}`, { x: x + 40, y: y + 236, an: 4, px: 28, weight: 500 }));
   }
   const by = y + h - 64;
   if (turn && p.bot) ev.push(text(escape(t.tr('gamesThinking')), { x: x + 40, y: by, an: 4, px: 28, color: t.muted }));
   else if (turn) {
-    const label = t.tr('gamesTurn').toLocaleUpperCase(t.tr.locale);
+    const label = t.tr('gamesTurn');
     const pw = Math.max(170, label.length * 22 * 0.75 + 56);
     ev.push(rect(x + 40, by - 26, pw, 52, { color: t.accent, radius: 26 }));
-    ev.push(text(escape(label), { x: x + 40 + pw / 2, y: by, an: 5, px: 22, weight: 600, spacing: 3, color: ON_ACCENT }));
+    ev.push(text(escape(label), { x: x + 40 + pw / 2, y: by, an: 5, px: 24, weight: 600, color: ON_ACCENT }));
   }
   ev.push(text(`{${paint(t.muted)}}${escape(t.tr('gamesWins'))} {${paint(t.text)}}${winsOf(view, p)}`, { x: x + w - 40, y: by, an: 6, px: 28, weight: 500 }));
   return ev;
@@ -558,7 +558,7 @@ function chessMoves(t, s, y, h) {
   let top = y + 34;
   ev.push(smallLabel(t, t.tr('chessOpening'), x + 40, top));
   const [family, variation = ''] = (opening?.name ?? '–').split(': ');
-  ev.push(text(escape(fit(family, 30, 324)), { x: x + 40, y: top + 44, an: 7, px: 30, weight: 600, color: t.text }));
+  ev.push(text(escape(fit(family, 30, 324)), { x: x + 40, y: top + 44, an: 7, px: 32, weight: 600, color: t.text }));
   const all = wrap(variation, 26);
   const lines = all.slice(0, 2);
   if (all.length > 2) lines[1] = fit(`${lines[1]} …`, 24, 324);
@@ -574,12 +574,12 @@ function chessMoves(t, s, y, h) {
   const first = Math.max(0, pairs - maxRows);
   for (let n = first; n < pairs; n++) {
     const ry = listTop + (n - first) * rowH;
-    ev.push(text(`${n + 1}.`, { x: x + 92, y: ry, an: 9, px: 28, font: 'JetBrains Mono', color: t.muted }));
+    ev.push(text(`${n + 1}.`, { x: x + 92, y: ry, an: 9, px: 28, color: t.muted }));
     for (const k of [0, 1]) {
       const i = 2 * n + k;
       if (i >= sans.length) continue;
       ev.push(text(escape(germanSan(sans[i])), {
-        x: x + 120 + k * 136, y: ry, an: 7, px: 28, font: 'JetBrains Mono', weight: i === sans.length - 1 ? 500 : 400,
+        x: x + 120 + k * 136, y: ry, an: 7, px: 28, weight: i === sans.length - 1 ? 500 : 400,
         color: i === sans.length - 1 ? t.accent : t.text,
       }));
     }
@@ -596,7 +596,7 @@ function chess(t, view) {
   const size = 8 * CHESS_CELL;
   const ev = [
     smallLabel(t, t.tr('game_chess'), PAD_X, PAD_Y - 20),
-    text(bot ? `pi${span('·', t.accent)}${span(`cast · ${escape(t.tr('chessLevel', { n: bot.bot }))}`, t.muted)}`
+    text(bot ? `${span(`pi-cast – ${escape(t.tr('chessLevel', { n: bot.bot }))}`, t.muted)}`
       : escape(t.tr('gamesRound', { n: g.round + 1 })), { x: W - PAD_X, y: PAD_Y - 20, an: 9, px: 28, color: t.muted }),
     ...chessBoard(t, s),
   ];
@@ -606,9 +606,9 @@ function chess(t, view) {
   ev.push(...chessPlayer(t, view, players[black], black, by, cardH));
   ev.push(...chessPlayer(t, view, players[s.white], s.white, by + size - cardH, cardH));
   if (s.check && !s.over) {
-    const label = t.tr('chessCheck').toLocaleUpperCase(t.tr.locale);
+    const label = t.tr('chessCheck');
     ev.push(rect(PAD_X + 202 - 90, by + size / 2 - 28, 180, 56, { color: RED, radius: 28 }));
-    ev.push(text(escape(label), { x: PAD_X + 202, y: by + size / 2, an: 5, px: 24, weight: 700, spacing: 3, color: '#FFFFFF' }));
+    ev.push(text(escape(label), { x: PAD_X + 202, y: by + size / 2, an: 5, px: 24, weight: 700, color: '#FFFFFF' }));
   }
   ev.push(...chessMoves(t, s, by, size));
 
@@ -623,7 +623,7 @@ function chess(t, view) {
         color: t.accent, opacity: 0.18, radius: 48, border: 2, borderColor: t.accent, borderOpacity: 0.5,
       }),
       text(escape(fit(msg, 48, 620)), { x: W / 2, y: cy - 22, an: 5, px: 48, weight: 600, color: t.text }),
-      text(escape(why), { x: W / 2, y: cy + 40, an: 5, px: 30, color: t.muted }),
+      text(escape(why), { x: W / 2, y: cy + 40, an: 5, px: 32, color: t.muted }),
       hints(t, [['OK', t.tr('gamesAgain')], [t.tr('keyBack'), t.tr('gamesToLobby')]]),
     );
   } else ev.push(hints(t, [[t.tr('keyBack'), t.tr('gamesEnd')]]));

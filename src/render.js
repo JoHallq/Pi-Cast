@@ -21,7 +21,7 @@ export function run(cmd, args, input) {
 
 /**
  * Rasterises an SVG to PNG with rsvg-convert (fonts come from fontconfig, so
- * Sora must be installed). Results are cached by content; resolves to the path.
+ * Roboto must be installed). Results are cached by content; resolves to the path.
  */
 export function svgToPng(svg, { width, height } = {}) {
   const key = crypto.createHash('sha1').update(`${width}x${height}\n${svg}`).digest('hex').slice(0, 16);

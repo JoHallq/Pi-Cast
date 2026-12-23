@@ -158,4 +158,4 @@ No build step. `npm run check` syntax-checks all JavaScript. `npm start` runs th
 
 How it's built, the design, and the hardware limits behind the decisions: [docs/DESIGN.md](docs/DESIGN.md).
 
-Layout: `src/` is the server (`index.js` wires everything together, `tv/` draws the TV screens, `cast.js` is the YouTube receiver, `cec.js` handles the TV remote), `public/` is the web app, `deploy/` has the installer, mpv config and boot splash, and `assets/fonts/` holds Sora and JetBrains Mono (SIL Open Font License).
+Layout: `src/` is the server (`index.js` wires everything together, `tv/` draws the TV screens, `cast.js` is the YouTube receiver, `cec.js` handles the TV remote), `public/` is the web app, `deploy/` has the installer, mpv config and boot splash, and `assets/fonts/` holds Roboto (SIL Open Font License).

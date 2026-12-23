@@ -121,7 +121,7 @@ install_app() {
 
 install_fonts() {
   local dest=/usr/local/share/fonts/picast
-  say "Installing the Sora and JetBrains Mono fonts for the TV screens"
+  say "Installing the Roboto font for the TV screens"
   sudo install -d "$dest"
   sudo install -m 644 "$REPO"/assets/fonts/*.ttf "$REPO"/assets/fonts/OFL-*.txt "$dest/"
   sudo fc-cache -f "$dest" >/dev/null

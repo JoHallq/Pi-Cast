@@ -5,7 +5,7 @@ import readline from 'node:readline';
 // Debian installs it to /usr/games, which isn't on a systemd service's PATH.
 const BINARY = fs.existsSync('/usr/games/stockfish') ? '/usr/games/stockfish' : 'stockfish';
 
-// How the computer plays at levels 1–5. Below level 5, pi·cast picks from
+// How the computer plays at levels 1–5. Below level 5, pi-cast picks from
 // Stockfish's best 8 moves at a shallow depth, weighted by how good they are:
 // a move `pick` centipawns worse is e times less likely. So the lower levels
 // miss deeper tactics and make mistakes in proportion to their level (level 3
@@ -87,13 +87,13 @@ class Stockfish {
     await this.#send('go depth 1', (l) => l.startsWith('bestmove'), START_TIMEOUT_MS);
   }
 
-  /** Starts the engine in the background (when a chess game starts), so pi·cast's first move isn't slow. */
+  /** Starts the engine in the background (when a chess game starts), so pi-cast's first move isn't slow. */
   warm() {
     this.#queue = this.#queue.then(() => this.#start()).catch(() => {});
   }
 
   /**
-   * pi·cast's move for the side to move after `moves` (UCI, e.g. ['e2e4', 'e7e5']),
+   * pi-cast's move for the side to move after `moves` (UCI, e.g. ['e2e4', 'e7e5']),
    * at `level` 1–5: { move: 'g1f3', score } with the best line's score in
    * centipawns for the side to move (mate as ±100000).
    */

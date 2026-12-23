@@ -5,7 +5,15 @@
 
 // libass sizes text by the font's winAscent+winDescent, not the em square;
 // these factors turn a CSS font size into an ASS \fs that looks the same.
-const FS_FACTOR = { Sora: 1.54, 'JetBrains Mono': 1.565 };
+const FS_FACTOR = { Roboto: 1.319 };
+
+// Roboto comes in 400, 500 and 700 (assets/fonts). 600 shows as Medium, like
+// the web app's semibold on Android; asked for 600, fontconfig would pick Bold.
+const ROBOTO_WEIGHT = (w) => (w <= 400 ? 400 : w < 700 ? 500 : 700);
+
+// Corners stay small everywhere (same look as the web app and the dashboard);
+// circle() is unaffected.
+const MAX_RADIUS = 12;
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const hex2 = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
@@ -51,14 +59,14 @@ export const textWidth = (text, px, avg = 0.54) => String(text).length * px * av
  * font, weight, color, opacity, spacing (letter spacing in px).
  */
 export function text(content, {
-  x, y, an = 7, px = 32, font = 'Sora', weight = 400, color = '#FFFFFF', opacity = 1, spacing = 0,
+  x, y, an = 7, px = 32, font = 'Roboto', weight = 400, color = '#FFFFFF', opacity = 1, spacing = 0,
 }) {
   const fs = r1(px * (FS_FACTOR[font] ?? 1.5));
   return `{\\an${an}\\pos(${r1(x)},${r1(y)})\\q2\\bord0\\shad0\\fn${font}\\fs${fs}\\b${weight}`
     + `\\fsp${r1(spacing)}${paint(color, opacity)}}${content}`;
 }
 
-/** Inline color change inside a text event, e.g. for the accent dot in "pi·cast". */
+/** Inline color change inside a text event. */
 export const span = (content, color, opacity = 1) => `{${paint(color, opacity)}}${content}`;
 
 // --- Shapes. Paths use local coordinates starting at (0,0) and are placed
@@ -95,7 +103,7 @@ export function shape(path, {
     + `${paint(color, opacity)}${stroke}\\p1}${path}{\\p0}`;
 }
 
-export const rect = (x, y, w, h, opts = {}) => shape(roundedRectPath(w, h, opts.radius ?? 0), { ...opts, x, y });
+export const rect = (x, y, w, h, opts = {}) => shape(roundedRectPath(w, h, Math.min(opts.radius ?? 0, MAX_RADIUS)), { ...opts, x, y });
 export const circle = (cx, cy, radius, opts = {}) => shape(circlePath(radius), { ...opts, x: cx - radius, y: cy - radius });
 
 /**

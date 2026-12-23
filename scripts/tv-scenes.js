@@ -110,7 +110,7 @@ function chessPlay(p, sans) {
     p.game.state = chessRules.move(p.game.state, p.game.state.turn, { type: 'move', from, to, promotion });
   }
 }
-// Against pi·cast, in the Italian game (Møller attack); material is even.
+// Against pi-cast, in the Italian game (Møller attack); material is even.
 const chessView = party((p) => {
   p.join(null, { name: 'Johann' });
   p.addBot(null);
@@ -226,7 +226,7 @@ export const scenes = {
   },
   'loading-over-video': {
     settings: base, video: true,
-    layers: (t) => [screens.loadingOverVideo(t, 'LOADING', { ...video, sender: 'iPhone' }), screens.dots(t, 0.6)],
+    layers: (t) => [screens.loadingOverVideo(t, 'loading', { ...video, sender: 'iPhone' }), screens.dots(t, 0.6)],
   },
   playing: {
     settings: base, video: true,
@@ -306,7 +306,7 @@ export const scenes = {
   // Worst cases: the biggest screens with a toast on top.
   'buffering+popup+toast': {
     settings: base, video: true,
-    layers: (t) => [screens.loadingOverVideo(t, 'BUFFERING', video), screens.dots(t, 0),
+    layers: (t) => [screens.loadingOverVideo(t, 'buffering', video), screens.dots(t, 0),
       screens.senderPill(t, 'iPhone'), screens.toast(t, toastText)],
   },
   timeline: { settings: base, video: true, layers: (t) => [screens.timeline(t, video)] },

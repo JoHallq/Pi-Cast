@@ -22,7 +22,7 @@ const newToken = () => crypto.randomBytes(16).toString('hex');
 
 /**
  * Game night: phones join with a name and colour and play games against each
- * other or against pi·cast. ▼ on the TV's home screen (or a phone) opens it;
+ * other or against pi-cast. ▼ on the TV's home screen (or a phone) opens it;
  * the first person to join is the host, who adds computer players, picks the
  * game and starts it. The TV remote can do the same: ◀ ▶ pick, OK start, Back.
  *
@@ -112,7 +112,7 @@ export default class Party extends EventEmitter {
     if (this.players.length >= MAX_PLAYERS) throw Object.assign(new Error('the table is full'), { why: 'gamesFull' });
     const bots = this.players.filter((p) => p.bot).length;
     this.players.push({
-      id: newId(), token: null, name: bots ? `pi·cast ${bots + 1}` : 'pi·cast', color: this.#freeColor(), bot: LEVELS.includes(level) ? level : DEFAULT_LEVEL,
+      id: newId(), token: null, name: bots ? `pi-cast ${bots + 1}` : 'pi-cast', color: this.#freeColor(), bot: LEVELS.includes(level) ? level : DEFAULT_LEVEL,
     });
     this.emit('change');
   }
@@ -162,7 +162,7 @@ export default class Party extends EventEmitter {
     this.emit('change');
   }
 
-  /** Starts the selected game (a new round if one just ended); fills empty seats with pi·cast. */
+  /** Starts the selected game (a new round if one just ended); fills empty seats with pi-cast. */
   start(token) {
     this.#hostOnly(token);
     if (this.game && !this.game.state.over) return;
@@ -257,7 +257,7 @@ export default class Party extends EventEmitter {
         const action = await GAMES[g.id].bot(state, seat, p.bot);
         if (this.game === g && g.state === state) this.#apply(seat, action);
       } catch (e) {
-        this.log.warn(`game night: pi·cast's move failed: ${e.message}`);
+        this.log.warn(`game night: pi-cast's move failed: ${e.message}`);
       }
     }, BOT_DELAY_MS);
   }

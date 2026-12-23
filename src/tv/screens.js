@@ -32,8 +32,8 @@ const source = (t, kind) => SOURCE[kind] ?? t.tr('link');
 /** Colors and texts for `settings`: themeFor() plus tr (see i18n.js). */
 export const look = (settings) => ({ ...themeFor(settings), tr: translator(settings.language) });
 
-/** "pi·cast" with the dot in the accent color; `color` is the rest of the word. */
-const wordmark = (t, color = t.text, opacity = 1) => `pi${span('·', t.accent, opacity)}${span('cast', color, opacity)}`;
+/** The name, "pi-cast", in `color`. */
+const wordmark = (t, color = t.text, opacity = 1) => span('pi-cast', color, opacity);
 
 export function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -56,7 +56,7 @@ function clock(t, now, clock24, opacity = 1) {
   const events = [
     text(c.time + (c.suffix ? `{\\fsp0\\fs${Math.round(48 * 1.54)}}\\h${c.suffix}` : ''),
       { x: PAD_X, y: PAD_Y - 53, px: 156, weight: 600, spacing: -4.7, color: t.text, opacity }),
-    text(escape(c.date), { x: PAD_X, y: PAD_Y + 157, px: 39, color: t.muted, opacity }),
+    text(escape(c.date), { x: PAD_X, y: PAD_Y + 157, px: 40, color: t.muted, opacity }),
   ];
   return events;
 }
@@ -107,8 +107,8 @@ const LINE_Y = 806; // the divider above it
 
 /** A small spaced-out label over a value, at the bottom row's baseline; `icon(x, y)` goes before the value. */
 function infoBlock(t, x, label, value, { mono = false, icon = null } = {}) {
-  const events = [text(escape(label.toLocaleUpperCase(t.tr.locale)), {
-    x, y: BOTTOM_Y - 50, an: 1, px: 24, weight: 600, spacing: 3.6, color: t.muted,
+  const events = [text(escape(label), {
+    x, y: BOTTOM_Y - 50, an: 1, px: 24, weight: 600, color: t.muted,
   })];
   let vx = x;
   if (icon) {
@@ -116,7 +116,7 @@ function infoBlock(t, x, label, value, { mono = false, icon = null } = {}) {
     vx += 56;
   }
   events.push(text(escape(value), {
-    x: vx, y: BOTTOM_Y, an: 1, px: 39, font: mono ? 'JetBrains Mono' : 'Sora', weight: 500, color: t.text,
+    x: vx, y: BOTTOM_Y, an: 1, px: 40, font: 'Roboto', weight: 500, color: t.text,
   }));
   return { events, w: vx - x + textWidth(value, 39, mono ? 0.6 : 0.55) };
 }
@@ -165,15 +165,15 @@ function weather(t, w) {
     ...weatherIcon(kind, right - textWidth(temp, 112, 0.5) - 28 - 92, PAD_Y - 2, 92, colors, !w.current.day),
   ];
   const [today, ...next] = w.days;
-  const line = [t.tr(`wx_${kind}`), today && `${deg(today.max)} / ${deg(today.min)}`].filter(Boolean).join(' · ');
-  events.push(text(escape(line), { x: right, y: PAD_Y + 112, an: 9, px: 33, color: t.muted }));
+  const line = [t.tr(`wx_${kind}`), today && `${deg(today.max)} / ${deg(today.min)}`].filter(Boolean).join(' – ');
+  events.push(text(escape(line), { x: right, y: PAD_Y + 112, an: 9, px: 32, color: t.muted }));
   const colW = 124;
   next.slice(0, 3).forEach((d, i) => {
     const cx = right - colW / 2 - (2 - i) * colW;
     events.push(
-      text(escape(weekday(d.date, t.tr.locale)), { x: cx, y: 250, an: 8, px: 26, weight: 600, color: t.muted }),
+      text(escape(weekday(d.date, t.tr.locale)), { x: cx, y: 250, an: 8, px: 28, weight: 600, color: t.muted }),
       ...weatherIcon(weatherKind(d.code), cx - 20, 288, 40, colors),
-      text(`${deg(d.max)}{${paint(t.muted)}} ${deg(d.min)}`, { x: cx, y: 334, an: 8, px: 26, color: t.text }),
+      text(`${deg(d.max)}{${paint(t.muted)}} ${deg(d.min)}`, { x: cx, y: 334, an: 8, px: 28, color: t.text }),
     );
   });
   return events;
@@ -196,14 +196,14 @@ function keyHints(t, keys) {
     const nameW = measure(short, 30) ?? textWidth(short, 30, 0.6);
     events.push(
       circle(x + 10, y, 10, { color: hex }),
-      text(escape(short), { x: x + 32, y, an: 4, px: 30, color: live ? t.text : t.muted }),
+      text(escape(short), { x: x + 32, y, an: 4, px: 32, color: live ? t.text : t.muted }),
     );
     x += 32 + nameW;
     if (live) {
       const pillW = 74;
       events.push(
         rect(x + 16, y - 17, pillW, 34, { color: LIVE_RED, radius: 17 }),
-        text('LIVE', { x: x + 16 + pillW / 2, y, an: 5, px: 20, weight: 600, spacing: 2, color: '#FFFFFF' }),
+        text('LIVE', { x: x + 16 + pillW / 2, y, an: 5, px: 24, weight: 600, spacing: 2, color: '#FFFFFF' }),
       );
       x += 16 + pillW;
     }
@@ -212,7 +212,7 @@ function keyHints(t, keys) {
   // On the right: what ◀, ▶ and ▼ open.
   const opens = [['◀', t.tr('homeRadio')], ['▶', t.tr('homeYoutube')], ['▼', t.tr('homeGames')]];
   events.push(text(opens.map(([k, label]) => `{${paint(t.text)}}${k} {${paint(t.muted)}}${escape(label)}`).join('      '), {
-    x: W - PAD_X, y, an: 6, px: 30, weight: 600, color: t.text,
+    x: W - PAD_X, y, an: 6, px: 32, weight: 600, color: t.text,
   }));
   return events;
 }
@@ -235,7 +235,7 @@ export function home(t, {
   } else {
     events.push(
       text(escape(fit(t.tr('readyToCast'), 78, CARD.w - 80, 0.5)), { x: W / 2, y: 452, an: 8, px: 78, weight: 600, spacing: -0.8, color: t.text }),
-      text(escape(fit(t.tr('castHint', { name: deviceName }), 39, CARD.w - 80)), { x: W / 2, y: 560, an: 8, px: 39, color: t.muted }),
+      text(escape(fit(t.tr('castHint', { name: deviceName }), 39, CARD.w - 80)), { x: W / 2, y: 560, an: 8, px: 40, color: t.muted }),
     );
   }
   return events;
@@ -254,14 +254,14 @@ const DOTS_Y = CARD.y + CARD.h + 64;
  * 'buffering'; `item` = { title, channel, kind, sender }.
  */
 function loadingText(t, label, item, onVideo = false) {
-  const sub = [item.channel, source(t, item.kind), item.sender && t.tr('from', { name: item.sender })].filter(Boolean).join(' · ');
+  const sub = [item.channel, source(t, item.kind), item.sender && t.tr('from', { name: item.sender })].filter(Boolean).join(' – ');
   const color = onVideo ? ON_VIDEO : t;
   return [
-    text(t.tr(label), { x: W / 2, y: CARD.y + 34, an: 8, px: 30, weight: 600, spacing: 3.6, color: t.accent }),
+    text(t.tr(label), { x: W / 2, y: CARD.y + 34, an: 8, px: 32, weight: 600, color: t.muted }),
     text(escape(fit(item.title || t.tr('gettingReady'), 54, CARD.w - 120, 0.5)), {
-      x: W / 2, y: CARD.y + 76, an: 8, px: 54, weight: 600, color: color.text,
+      x: W / 2, y: CARD.y + 76, an: 8, px: 48, weight: 600, color: color.text,
     }),
-    text(escape(fit(sub, 36, CARD.w - 120)), { x: W / 2, y: CARD.y + 158, an: 8, px: 36, color: color.muted }),
+    text(escape(fit(sub, 36, CARD.w - 120)), { x: W / 2, y: CARD.y + 158, an: 8, px: 40, color: color.muted }),
   ];
 }
 
@@ -301,7 +301,7 @@ export function senderPill(t, name, opacity = 1) {
   return [
     rect(x, y, w, h, { color: t.glass, opacity, radius: Math.min(t.pill * 3, h / 2) }),
     circle(x + 42 + 12, y + h / 2, 12, { color: t.accent, opacity }),
-    text(label, { x: x + 42 + 24 + 24, y: y + h / 2, an: 4, px: 36, weight: 500, color: ON_VIDEO.text, opacity }),
+    text(label, { x: x + 42 + 24 + 24, y: y + h / 2, an: 4, px: 40, weight: 500, color: ON_VIDEO.text, opacity }),
   ];
 }
 
@@ -317,16 +317,16 @@ export function nowPlaying(t, { title, kind, quality, position, duration, live, 
   const textX = withThumb ? L.x + 36 + 288 + 42 : L.x + 54;
   const maxText = 1260 - (textX - L.x) - 54;
   const titleText = fit(title || t.tr('playing'), 45, maxText, 0.5);
-  const sub = [source(t, kind), t.tr('adFree'), quality].filter(Boolean).join(' · ');
+  const sub = [source(t, kind), t.tr('adFree'), quality].filter(Boolean).join(' – ');
   const textW = Math.min(maxText, Math.max(textWidth(titleText, 45, 0.5), textWidth(sub, 33), textWidth(t.tr('nowPlaying'), 30, 0.75)));
   const w = textX - L.x + textW + 54;
   const midY = L.y + L.h / 2;
 
   const events = [
     rect(L.x, L.y, w, L.h, { color: t.glass, opacity, radius: t.radius * 3 }),
-    text(t.tr('nowPlaying'), { x: textX, y: midY - 74, px: 30, weight: 600, spacing: 3.6, color: t.accent, opacity }),
-    text(escape(titleText), { x: textX, y: midY - 30, px: 45, weight: 600, color: ON_VIDEO.text, opacity }),
-    text(escape(sub), { x: textX, y: midY + 34, px: 33, color: ON_VIDEO.muted, opacity }),
+    text(t.tr('nowPlaying'), { x: textX, y: midY - 74, px: 32, weight: 600, color: t.muted, opacity }),
+    text(escape(titleText), { x: textX, y: midY - 30, px: 48, weight: 600, color: ON_VIDEO.text, opacity }),
+    text(escape(sub), { x: textX, y: midY + 34, px: 32, color: ON_VIDEO.muted, opacity }),
   ];
   if (withThumb) {
     // Placeholder under the bitmap, visible while the thumbnail loads.
@@ -351,15 +351,15 @@ export function timeline(t, { title, channel, kind, position, duration, live }, 
   const width = w - 120;
   const barY = y + 164;
   const frac = live ? 1 : duration ? Math.min(1, position / duration) : 0;
-  const sub = [channel, source(t, kind)].filter(Boolean).join(' · ');
+  const sub = [channel, source(t, kind)].filter(Boolean).join(' – ');
   const events = [
     rect(x, y, w, h, { color: t.glass, opacity, radius: t.radius * 3 }),
     text(escape(fit(title || t.tr('playing'), 48, width, 0.5)), { x: left, y: y + 44, px: 48, weight: 600, color: ON_VIDEO.text, opacity }),
-    text(escape(fit(sub, 33, width)), { x: left, y: y + 108, px: 33, color: ON_VIDEO.muted, opacity }),
+    text(escape(fit(sub, 33, width)), { x: left, y: y + 108, px: 32, color: ON_VIDEO.muted, opacity }),
     rect(left, barY, width, 10, { color: ON_VIDEO.track, radius: 5, opacity }),
   ];
   if (frac > 0) events.push(rect(left, barY, Math.max(10, width * frac), 10, { color: t.accent, radius: 5, opacity: live ? opacity * 0.5 : opacity }));
-  const time = (s, tx, an) => text(s, { x: tx, y: barY + 26, an, px: 30, font: 'JetBrains Mono', weight: 500, color: ON_VIDEO.muted, opacity });
+  const time = (s, tx, an) => text(s, { x: tx, y: barY + 26, an, px: 32, weight: 500, color: ON_VIDEO.muted, opacity });
   events.push(live ? time(t.tr('live'), left, 7) : time(fmtTime(position), left, 7));
   if (!live) events.push(time(fmtTime(duration), left + width, 9));
   return events;
@@ -371,18 +371,18 @@ export function paused(t, { title, channel, kind, position, duration, live }) {
   const width = W - 2 * PAD_X;
   const barY = 924;
   const frac = live ? 1 : duration ? Math.min(1, position / duration) : 0;
-  const sub = [channel, source(t, kind)].filter(Boolean).join(' · ');
+  const sub = [channel, source(t, kind)].filter(Boolean).join(' – ');
   const events = [
     rect(0, 0, W, H, { color: ON_VIDEO.dim }),
     circle(W / 2, H / 2, 102, { color: t.accent, opacity: 0, border: 6, borderColor: t.accent }),
     rect(W / 2 - 12 - 18, H / 2 - 36, 18, 72, { color: t.accent, radius: 6 }),
     rect(W / 2 + 12, H / 2 - 36, 18, 72, { color: t.accent, radius: 6 }),
-    text(escape(fit(title || t.tr('paused'), 60, width, 0.5)), { x: left, y: barY - 156, px: 60, weight: 600, color: ON_VIDEO.text }),
-    text(escape(fit(sub, 36, width)), { x: left, y: barY - 72, px: 36, color: ON_VIDEO.muted }),
+    text(escape(fit(title || t.tr('paused'), 60, width, 0.5)), { x: left, y: barY - 156, px: 64, weight: 600, color: ON_VIDEO.text }),
+    text(escape(fit(sub, 36, width)), { x: left, y: barY - 72, px: 40, color: ON_VIDEO.muted }),
     rect(left, barY, width, 12, { color: ON_VIDEO.track, radius: 6 }),
   ];
   if (frac > 0) events.push(rect(left, barY, Math.max(12, width * frac), 12, { color: t.accent, radius: 6, opacity: live ? 0.5 : 1 }));
-  const time = (s, x, an) => text(s, { x, y: barY + 36, an, px: 33, font: 'JetBrains Mono', weight: 500, color: ON_VIDEO.muted });
+  const time = (s, x, an) => text(s, { x, y: barY + 36, an, px: 32, weight: 500, color: ON_VIDEO.muted });
   events.push(live ? time(t.tr('live'), left, 7) : time(fmtTime(position), left, 7));
   if (!live) events.push(time(fmtTime(duration), left + width, 9));
   return events;
@@ -423,7 +423,7 @@ export function settingsPanel(t, {
   const innerW = w - 108;
   const events = [
     rect(x, y, w, h, { color: t.glass, radius: t.radius * 3, border: 3, borderColor: t.line }),
-    text(t.tr('settings'), { x: inner, y: y + 50, px: 54, weight: 600, color: t.text }),
+    text(t.tr('settings'), { x: inner, y: y + 50, px: 48, weight: 600, color: t.text }),
   ];
 
   let rowY = y + 140;
@@ -439,7 +439,7 @@ export function settingsPanel(t, {
       }));
     }
     if (isAccent) {
-      events.push(text(t.tr(row.label), { x: inner + 36, y: rowY + 28, px: 36, weight: 600, color: t.text }));
+      events.push(text(t.tr(row.label), { x: inner + 36, y: rowY + 28, px: 40, weight: 600, color: t.text }));
       swatches.forEach((sw, n) => {
         const cx = inner + 36 + 24 + n * 69;
         const cy = rowY + 28 + 56 + 24 + 12;
@@ -449,9 +449,9 @@ export function settingsPanel(t, {
     } else {
       const mid = rowY + rowH / 2;
       events.push(
-        text(t.tr(row.label), { x: inner + 36, y: mid, an: 4, px: 36, weight: focused ? 600 : 400, color: t.text }),
+        text(t.tr(row.label), { x: inner + 36, y: mid, an: 4, px: 40, weight: focused ? 600 : 400, color: t.text }),
         text(panelValue(t, row.key, settings, powerConfirm), {
-          x: inner + innerW - 36, y: mid, an: 6, px: 36, color: row.key === 'power' ? t.accent : focused ? t.text : t.muted,
+          x: inner + innerW - 36, y: mid, an: 6, px: 40, color: row.key === 'power' ? t.accent : focused ? t.text : t.muted,
         }),
       );
     }
@@ -459,7 +459,7 @@ export function settingsPanel(t, {
   });
 
   events.push(text(t.tr('panelFooter'), {
-    x: inner, y: y + h - 54, an: 1, px: 30, spacing: 1.2, color: t.muted,
+    x: inner, y: y + h - 54, an: 1, px: 32, color: t.muted,
   }));
   return events;
 }
@@ -494,7 +494,7 @@ export function toast(t, message, dot = null, { top = false, narrow = false } = 
   const y = top ? 24 : H - 120 - h;
   const events = [
     rect(x, y, w, h, { color: t.glass, radius: Math.min(t.pill * 3, 57), border: 3, borderColor: t.line }),
-    text(lines.map(escape).join('\\N'), { x: W / 2 + lead / 2, y: y + h / 2, an: 5, px: 39, color: t.text }),
+    text(lines.map(escape).join('\\N'), { x: W / 2 + lead / 2, y: y + h / 2, an: 5, px: 40, color: t.text }),
   ];
   if (dot) events.push(circle(x + 54 + 12, y + h / 2, 12, { color: dot }));
   return events;
@@ -544,7 +544,7 @@ export const AIRPLAY_COVER = { x: W - PAD_X - 620, y: 180, size: 620, r: 28 };
  * the home screen, the cover on the right (a bitmap, see AIRPLAY_COVER; a
  * placeholder tile is drawn under it), and the title, artist and album and
  * the progress at the bottom left. `item` = { title, artist, album,
- * position, duration, playing }; paused adds "· PAUSED" to the label.
+ * position, duration, playing }; paused adds "– PAUSED" to the label.
  */
 export function airplay(t, { now, clock24, item }) {
   const width = AIRPLAY_COVER.x - 96 - PAD_X;
@@ -556,22 +556,22 @@ export function airplay(t, { now, clock24, item }) {
     ...clock(t, now, clock24),
     rect(c.x, c.y, c.size, c.size, { color: t.surface, radius: c.r }),
     // Paused shows here: the cover bitmap would hide anything drawn over it.
-    text(`${span('●', t.accent)}${span(' AIRPLAY', t.text)}${item.playing ? '' : span(` · ${t.tr('paused').toLocaleUpperCase(t.tr.locale)}`, t.muted)}`, {
-      x: PAD_X, y: 590, px: 27, weight: 600, spacing: 3.6, color: t.text,
+    text(`${span('●', t.accent)}${span(' AirPlay', t.text)}${item.playing ? '' : span(` – ${t.tr('paused')}`, t.muted)}`, {
+      x: PAD_X, y: 590, px: 28, weight: 600, color: t.text,
     }),
     text(escape(fit(title, big ? 96 : 72, width, 0.52)), {
       x: PAD_X, y: big ? 640 : 656, px: big ? 96 : 72, weight: 600, spacing: big ? -2 : -1.4, color: t.text,
     }),
   ];
-  if (sub) events.push(text(escape(fit(sub, 39, width)), { x: PAD_X, y: 770, px: 39, color: t.muted }));
+  if (sub) events.push(text(escape(fit(sub, 39, width)), { x: PAD_X, y: 770, px: 40, color: t.muted }));
   if (item.duration > 0) {
     const frac = Math.min(1, item.position / item.duration);
     const barW = Math.min(1000, width);
     events.push(
       rect(PAD_X, 900, barW, 8, { color: 'rgba(255,255,255,0.18)', radius: 4 }),
       rect(PAD_X, 900, Math.max(8, barW * frac), 8, { color: t.accent, radius: 4 }),
-      text(fmtTime(item.position), { x: PAD_X, y: 926, px: 27, font: 'JetBrains Mono', weight: 500, color: t.muted }),
-      text(fmtTime(item.duration), { x: PAD_X + barW, y: 926, an: 9, px: 27, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+      text(fmtTime(item.position), { x: PAD_X, y: 926, px: 28, weight: 500, color: t.muted }),
+      text(fmtTime(item.duration), { x: PAD_X + barW, y: 926, an: 9, px: 28, weight: 500, color: t.muted }),
     );
   }
   return events;
@@ -611,21 +611,21 @@ export function commentCard(t, { comment, index, total }) {
     const author = fit(plain(comment.author), 30, innerW / 2, 0.56);
     const authorW = measure(author, 30, { weight: 600 }) ?? textWidth(author, 30, 0.6);
     events.push(
-      text(escape(author), { x: inner, y: headY, an: 4, px: 30, weight: 600, color: t.accent }),
-      text(escape(fit(comment.ago, 30, innerW / 3)), { x: inner + authorW + 18, y: headY, an: 4, px: 30, color: ON_VIDEO.muted }),
+      text(escape(author), { x: inner, y: headY, an: 4, px: 32, weight: 600, color: t.accent }),
+      text(escape(fit(comment.ago, 30, innerW / 3)), { x: inner + authorW + 18, y: headY, an: 4, px: 32, color: ON_VIDEO.muted }),
     );
     if (comment.likes) {
       const likes = escape(comment.likes);
       events.push(
-        text(likes, { x: inner + innerW, y: headY, an: 6, px: 30, font: 'JetBrains Mono', weight: 500, color: ON_VIDEO.muted }),
+        text(likes, { x: inner + innerW, y: headY, an: 6, px: 32, weight: 500, color: ON_VIDEO.muted }),
         ...thumbUp(inner + innerW - textWidth(likes, 30, 0.6) - 18 - 28, headY - 15, ON_VIDEO.muted),
       );
     }
     lines.forEach((line, i) => events.push(text(escape(line), { x: inner, y: headY + 38 + i * 56, px: 40, color: ON_VIDEO.text })));
   }
   const footY = y + h - 40;
-  if (total) events.push(text(`${index + 1} / ${total}`, { x: inner, y: footY, an: 1, px: 26, font: 'JetBrains Mono', weight: 500, color: ON_VIDEO.muted }));
-  events.push(text(t.tr('commentsKeys'), { x: inner + innerW, y: footY, an: 3, px: 26, color: ON_VIDEO.muted }));
+  if (total) events.push(text(`${index + 1} / ${total}`, { x: inner, y: footY, an: 1, px: 28, weight: 500, color: ON_VIDEO.muted }));
+  events.push(text(t.tr('commentsKeys'), { x: inner + innerW, y: footY, an: 3, px: 28, color: ON_VIDEO.muted }));
   return events;
 }
 
@@ -653,9 +653,9 @@ export function stationInitials(name) {
 /** Hints along the bottom: [key, label] pairs on the left, `right` text on the right. */
 function keyRow(t, pairs, right, y = H - 64) {
   const events = [text(pairs.map(([k, label]) => `{${paint(t.text)}}${escape(k)} {${paint(t.muted)}}${escape(label)}`).join('      '), {
-    x: PAD_X, y, an: 1, px: 26, weight: 600, color: t.text,
+    x: PAD_X, y, an: 1, px: 28, weight: 600, color: t.text,
   })];
-  if (right) events.push(text(escape(right), { x: W - PAD_X, y, an: 3, px: 26, color: t.muted }));
+  if (right) events.push(text(escape(right), { x: W - PAD_X, y, an: 3, px: 28, color: t.muted }));
   return events;
 }
 
@@ -672,12 +672,12 @@ export function radioGrid(t, { now, clock24, stations, focus }) {
   const titleW = measure(t.tr('radioTitle'), 64, { weight: 600 }) ?? textWidth(t.tr('radioTitle'), 64, 0.6);
   const events = [
     text(t.tr('radioTitle'), { x: PAD_X, y: 72 + 64, an: 1, px: 64, weight: 600, color: t.text }),
-    text(t.tr('radioSub'), { x: PAD_X + titleW + 24, y: 72 + 60, an: 1, px: 30, color: t.muted }),
-    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 72 + 60, an: 3, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+    text(t.tr('radioSub'), { x: PAD_X + titleW + 24, y: 72 + 60, an: 1, px: 32, color: t.muted }),
+    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 72 + 60, an: 3, px: 32, weight: 500, color: t.muted }),
     ...keyRow(t, [['OK', t.tr('radioKeyPlay')], ['◀ ▲ ▶ ▼', t.tr('radioKeyMove')], [t.tr('keyBack'), t.tr('keyHome')]], t.tr('radioAddHint')),
   ];
   if (!stations.length) {
-    events.push(text(t.tr('radioEmpty'), { x: W / 2, y: H / 2, an: 5, px: 39, color: t.muted }));
+    events.push(text(t.tr('radioEmpty'), { x: W / 2, y: H / 2, an: 5, px: 40, color: t.muted }));
     return events;
   }
   const { top, w, h, gap } = RADIO_TILE;
@@ -691,8 +691,8 @@ export function radioGrid(t, { now, clock24, stations, focus }) {
     events.push(
       rect(x, y, w, h, { color: '#FFFFFF', opacity: focused ? 0.12 : 0.05, radius: 40 }),
       rect(x + 32, y + 32, 96, 96, { color: stationColor(i), radius: 28 }),
-      text(escape(stationInitials(st.name)), { x: x + 32 + 48, y: y + 32 + 48, an: 5, px: 34, weight: 600, color: '#0A0C10' }),
-      text(escape(fit(plain(st.name), 34, w - 64, 0.56)), { x: x + 32, y: y + h - 32 - 38, an: 1, px: 34, weight: 600, color: t.text }),
+      text(escape(stationInitials(st.name)), { x: x + 32 + 48, y: y + 32 + 48, an: 5, px: 32, weight: 600, color: '#0A0C10' }),
+      text(escape(fit(plain(st.name), 34, w - 64, 0.56)), { x: x + 32, y: y + h - 32 - 38, an: 1, px: 32, weight: 600, color: t.text }),
     );
     if (st.tags) events.push(text(escape(fit(st.tags, 24, w - 64)), { x: x + 32, y: y + h - 32, an: 1, px: 24, color: t.muted }));
   });
@@ -725,22 +725,22 @@ export function radio(t, { station, song, paused: isPaused }) {
   let y = 318;
   let labelW = 84;
   if (isPaused) {
-    const label = t.tr('paused').toLocaleUpperCase(t.tr.locale);
-    labelW = measure(label, 24, { weight: 600, spacing: 2 }) ?? textWidth(label, 24, 0.7);
-    events.push(text(label, { x: left, y: y + 17, an: 4, px: 24, weight: 600, spacing: 2, color: t.accent }));
+    const label = t.tr('paused');
+    labelW = measure(label, 24, { weight: 600 }) ?? textWidth(label, 24, 0.7);
+    events.push(text(label, { x: left, y: y + 17, an: 4, px: 24, weight: 600, color: t.accent }));
   } else {
     events.push(
       rect(left, y, 84, 34, { color: LIVE_RED, radius: 17 }),
-      text('LIVE', { x: left + 42, y: y + 17, an: 5, px: 22, weight: 600, spacing: 2, color: '#FFFFFF' }),
+      text('LIVE', { x: left + 42, y: y + 17, an: 5, px: 24, weight: 600, spacing: 2, color: '#FFFFFF' }),
     );
   }
-  const sub = ['Radio', station.tags].filter(Boolean).join(' · ');
-  events.push(text(escape(fit(sub, 30, width - labelW - 20)), { x: left + labelW + 20, y: y + 17, an: 4, px: 30, color: t.muted }));
+  const sub = ['Radio', station.tags].filter(Boolean).join(' – ');
+  events.push(text(escape(fit(sub, 30, width - labelW - 20)), { x: left + labelW + 20, y: y + 17, an: 4, px: 32, color: t.muted }));
   y += 34 + 26;
   events.push(text(escape(fit(name, big ? 104 : 72, width, 0.56)), { x: left, y, px: big ? 104 : 72, weight: 600, spacing: big ? -2 : -1, color: t.text }));
   y += (big ? 104 : 72) * 1.15 + 26;
   if (artist) {
-    events.push(text(escape(fit(artist, 44, width)), { x: left, y, px: 44, color: t.text }));
+    events.push(text(escape(fit(artist, 44, width)), { x: left, y, px: 40, color: t.text }));
     y += 44 * 1.3 + 14;
   }
   if (title) {
@@ -799,18 +799,18 @@ function wrapMeasured(s, px, maxW, maxLines, weight = 400) {
 /** The first row of the browser's grid on screen, for `focus`. */
 export const ytFirstRow = (focus) => Math.max(0, Math.floor(focus / YT_GRID.cols) - 1);
 
-/** "Channel · vor 2 Tagen · 12:34" (LIVE for live streams) in `maxW` px; the channel is shortened first. */
+/** "Channel – vor 2 Tagen – 12:34" (LIVE for live streams) in `maxW` px; the channel is shortened first. */
 function ytMeta(item, px, maxW) {
-  const tail = (item.live ? ['LIVE'] : [item.published, item.duration]).filter(Boolean).join(' · ');
+  const tail = (item.live ? ['LIVE'] : [item.published, item.duration]).filter(Boolean).join(' – ');
   const channel = plain(item.channel ?? '');
   if (!channel) return fit(tail, px, maxW);
   if (!tail) return fit(channel, px, maxW);
-  const tailW = measure(` · ${tail}`, px) ?? textWidth(` · ${tail}`, px, 0.56);
+  const tailW = measure(` – ${tail}`, px) ?? textWidth(` – ${tail}`, px, 0.56);
   const room = maxW - tailW;
-  if (room < 80) return fit(`${channel} · ${tail}`, px, maxW);
+  if (room < 80) return fit(`${channel} – ${tail}`, px, maxW);
   let ch = channel;
   while (ch.length > 1 && (measure(ch, px) ?? textWidth(ch, px, 0.56)) > room) ch = ch.slice(0, -2);
-  return `${ch === channel ? ch : `${ch.trimEnd()}…`} · ${tail}`;
+  return `${ch === channel ? ch : `${ch.trimEnd()}…`} – ${tail}`;
 }
 
 /**
@@ -824,8 +824,8 @@ export function ytBrowser(t, {
 }) {
   const c = clockParts(now, clock24, t.tr.locale);
   const events = [
-    text('YouTube', { x: PAD_X, y: 96, an: 4, px: 44, weight: 600, color: t.text }),
-    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 96, an: 6, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+    text('YouTube', { x: PAD_X, y: 96, an: 4, px: 40, weight: 600, color: t.text }),
+    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 96, an: 6, px: 32, weight: 500, color: t.muted }),
   ];
   let x = PAD_X + (measure('YouTube', 44, { weight: 600 }) ?? 260) + 56;
   for (const tab of tabs) {
@@ -839,7 +839,7 @@ export function ytBrowser(t, {
       events.push(rect(x, 64, w, 64, { color: '#FFFFFF', opacity: 0.06, radius: 32 }));
     }
     events.push(text(escape(label), {
-      x: x + w / 2, y: 96, an: 5, px: 30, weight: 600, color: tab.on ? (onTabs ? ON_ACCENT : t.text) : t.muted,
+      x: x + w / 2, y: 96, an: 5, px: 32, weight: 600, color: tab.on ? (onTabs ? ON_ACCENT : t.text) : t.muted,
     }));
     x += w + 16;
   }
@@ -862,7 +862,7 @@ export function ytBrowser(t, {
         );
       }
     } else {
-      events.push(text(escape(t.tr(error ? 'ytError' : 'ytEmpty')), { x: W / 2, y: H / 2, an: 5, px: 39, color: t.muted }));
+      events.push(text(escape(t.tr(error ? 'ytError' : 'ytEmpty')), { x: W / 2, y: H / 2, an: 5, px: 40, color: t.muted }));
     }
     return events;
   }
@@ -879,7 +879,7 @@ export function ytBrowser(t, {
     events.push(
       text(lines.map(escape).join('\\N'), { x: cx, y: cy + g.thumbH + 18, px: 28, weight: 600, color: t.text }),
       text(escape(ytMeta(item, 22, g.thumbW)), {
-        x: cx, y: cy + g.thumbH + 18 + 2 * 43 + 6, px: 22, color: item.live ? LIVE_RED : t.muted,
+        x: cx, y: cy + g.thumbH + 18 + 2 * 43 + 6, px: 24, color: item.live ? LIVE_RED : t.muted,
       }),
     );
   });
@@ -899,8 +899,8 @@ export function ytLogin(t, {
   const titleW = measure('YouTube', 64, { weight: 600 }) ?? textWidth('YouTube', 64, 0.6);
   const events = [
     text('YouTube', { x: PAD_X, y: 136, an: 1, px: 64, weight: 600, color: t.text }),
-    text(escape(t.tr('ytNotSignedIn')), { x: PAD_X + titleW + 24, y: 132, an: 1, px: 30, color: t.muted }),
-    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 132, an: 3, px: 34, font: 'JetBrains Mono', weight: 500, color: t.muted }),
+    text(escape(t.tr('ytNotSignedIn')), { x: PAD_X + titleW + 24, y: 132, an: 1, px: 32, color: t.muted }),
+    text(`${c.time}${c.suffix ? ` ${c.suffix}` : ''}`, { x: W - PAD_X, y: 132, an: 3, px: 32, weight: 500, color: t.muted }),
     ...keyRow(t, [[t.tr('keyBack'), t.tr('keyHome')]], t.tr('ytLoginWebHint')),
   ];
   const cw = 1240;
@@ -910,12 +910,12 @@ export function ytLogin(t, {
   const lx = cx + 80;
   events.push(
     rect(cx, cy, cw, ch, { color: t.glass, radius: 60, border: 3, borderColor: t.line }),
-    text(escape(t.tr('ytLoginTitle')), { x: lx, y: cy + 80, px: 54, weight: 600, color: t.text }),
-    text(escape(t.tr(error === 'expired' ? 'ytLoginExpired' : 'ytLoginSub')), { x: lx, y: cy + 160, px: 30, color: error === 'expired' ? t.accent : t.muted }),
+    text(escape(t.tr('ytLoginTitle')), { x: lx, y: cy + 80, px: 48, weight: 600, color: t.text }),
+    text(escape(t.tr(error === 'expired' ? 'ytLoginExpired' : 'ytLoginSub')), { x: lx, y: cy + 160, px: 32, color: error === 'expired' ? t.accent : t.muted }),
   );
   if (!pending) {
     const msg = error === 'loginFailed' ? 'ytLoginFailed' : 'ytLoginWait';
-    events.push(text(escape(t.tr(msg)), { x: lx, y: cy + 300, px: 39, color: t.text }));
+    events.push(text(escape(t.tr(msg)), { x: lx, y: cy + 300, px: 40, color: t.text }));
     return events;
   }
   const url = pending.url.replace(/^https?:\/\/(www\.)?/, '');
@@ -925,10 +925,10 @@ export function ytLogin(t, {
   }
   const [before, after] = t.tr('ytLoginStep1', { url: '\u0000' }).split('\u0000');
   events.push(
-    text(`{${paint(t.accent)}}1  {${paint(t.text)}}${escape(before)}{\\b600}${escape(url)}{\\b400}${escape(after ?? '')}`, { x: lx, y: cy + 250, px: 34, color: t.text }),
-    text(`{${paint(t.accent)}}2  {${paint(t.text)}}${escape(t.tr('ytLoginStep2'))}`, { x: lx, y: cy + 310, px: 34, color: t.text }),
-    text(escape(pending.code), { x: lx, y: cy + 380, px: 96, font: 'JetBrains Mono', weight: 600, spacing: 6, color: t.accent }),
-    text(escape(t.tr('ytLoginNote')), { x: lx, y: cy + ch - 80, px: 26, color: t.muted }),
+    text(`{${paint(t.accent)}}1  {${paint(t.text)}}${escape(before)}{\\b600}${escape(url)}{\\b400}${escape(after ?? '')}`, { x: lx, y: cy + 250, px: 32, color: t.text }),
+    text(`{${paint(t.accent)}}2  {${paint(t.text)}}${escape(t.tr('ytLoginStep2'))}`, { x: lx, y: cy + 310, px: 32, color: t.text }),
+    text(escape(pending.code), { x: lx, y: cy + 380, px: 96, weight: 600, spacing: 6, color: t.accent }),
+    text(escape(t.tr('ytLoginNote')), { x: lx, y: cy + ch - 80, px: 28, color: t.muted }),
   );
   return events;
 }
@@ -968,7 +968,7 @@ export function quickMenu(t, { items, focus }) {
   if (item) {
     const sub = item.color ? (item.url ? SOURCE[sourceKind(item.url)] ?? t.tr('link') : t.tr('quickUnset')) : '';
     events.push(text(`${escape(plain(label(item)))}${sub ? `  {${paint(t.muted)}}${escape(sub)}` : ''}`, {
-      x: W / 2, y: y - 76, an: 5, px: 34, weight: 600, color: t.text,
+      x: W / 2, y: y - 76, an: 5, px: 32, weight: 600, color: t.text,
     }));
   }
   return events;
