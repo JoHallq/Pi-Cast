@@ -32,6 +32,9 @@ const defaults = {
   // On a Pi 4 with the TV on the second port: 'alsa/hdmi:CARD=vc4hdmi1,DEV=0'.
   mpvAudioDevice: `alsa/hdmi:CARD=${hdmiCard},DEV=0`,
   mpvExtraArgs: [],
+  // Link to another page of the home (e.g. a dashboard), shown as a house
+  // button at the top of the web app. null: no button.
+  homeUrl: null,
 
   // YouTube: H.264 (avc1) at 1080p30 max; the Pi 3 can't hardware-decode VP9/AV1.
   // Live streams have separate video and audio only, with the audio's codec

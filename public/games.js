@@ -75,7 +75,7 @@ export function createGames({ api, getTr, reconnect }) {
   // --- Lobby ---
 
   function avatar(p) {
-    if (p.bot) return el('span', { class: 'avatar bot' }, 'pi·');
+    if (p.bot) return el('span', { class: 'avatar bot' }, 'pi');
     return el('span', { class: 'avatar', style: { background: p.color } }, [...p.name][0]?.toUpperCase() ?? '?');
   }
 
@@ -84,7 +84,7 @@ export function createGames({ api, getTr, reconnect }) {
     const host = view.players.find((p) => p.id === view.hostId);
     $('g-players').replaceChildren(...view.players.map((p) => {
       let sub = p.id === me.id ? tr('gamesYou') : '';
-      if (p.id === view.hostId) sub = [sub, tr('gamesHost')].filter(Boolean).join(' · ');
+      if (p.id === view.hostId) sub = [sub, tr('gamesHost')].filter(Boolean).join(' – ');
       const row = el('div', { class: 'player' }, avatar(p), el('div', { class: 'p-name' }, p.name, el('small', {}, sub || ' ')));
       if (p.bot) {
         const level = el('select', { class: 'level', 'aria-label': tr('gamesLevel', { n: '' }), disabled: !me.host },
@@ -204,7 +204,7 @@ export function createGames({ api, getTr, reconnect }) {
 
     const others = el('div', { class: 'e-others' }, ...players.map((p, i) => (i === seat ? null : el('span', {
       class: g.turn === i ? 'turn' : '',
-    }, p.name, ' ', el('b', {}, String(s.counts[i])), s.counts[i] === 1 && s.called[i] ? ' · EINS!' : ''))));
+    }, p.name, ' ', el('b', {}, String(s.counts[i])), s.counts[i] === 1 && s.called[i] ? ' – EINS!' : ''))));
     const table = el('div', { class: 'e-table' },
       cardEl(topCard, { disabled: true, tabindex: '-1' }),
       el('div', {},

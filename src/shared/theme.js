@@ -2,7 +2,7 @@
 // Served to the browser as /shared/theme.js, so keep this file dependency-free.
 
 export const ACCENTS = {
-  violet: { label: 'Violet', hex: '#A898FF' },
+  blue: { label: 'Blue', hex: '#338CED' },
   sky: { label: 'Sky', hex: '#6FA8FF' },
   cyan: { label: 'Cyan', hex: '#3DD6F5' },
   mint: { label: 'Mint', hex: '#4BE3B0' },
@@ -41,10 +41,10 @@ export const isHex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 /** Resolves settings to concrete colors: { accent, accentName, ...STYLE }. */
 export function themeFor(settings) {
   const custom = settings.accent === 'custom';
-  const accent = custom ? settings.customAccent : (ACCENTS[settings.accent] ?? ACCENTS.violet).hex;
+  const accent = custom ? settings.customAccent : (ACCENTS[settings.accent] ?? ACCENTS.blue).hex;
   return {
     ...STYLE,
     accent: accent.toUpperCase(),
-    accentName: custom ? 'Custom' : (ACCENTS[settings.accent] ?? ACCENTS.violet).label,
+    accentName: custom ? 'Custom' : (ACCENTS[settings.accent] ?? ACCENTS.blue).label,
   };
 }

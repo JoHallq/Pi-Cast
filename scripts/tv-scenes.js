@@ -10,7 +10,7 @@ import { Chess } from 'chess.js';
 import Party from '../src/games/party.js';
 import chessRules from '../src/games/chess.js';
 
-const base = { accent: 'violet', customAccent: '#A898FF', clock24: true, bootAnimation: true, sponsorBlock: true, cecSwitchInput: true };
+const base = { accent: 'blue', customAccent: '#338CED', clock24: true, bootAnimation: true, sponsorBlock: true, cecSwitchInput: true };
 function qrModules(url) {
   const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
   return Array.from({ length: modules.size }, (_, r) => Array.from({ length: modules.size }, (_, c) => !!modules.get(r, c)));
@@ -158,7 +158,7 @@ const stations = [
   { name: 'Deutschlandfunk', tags: 'news, culture' }, { name: 'bigFM', tags: 'charts, hip-hop' }, { name: 'Radio BOB!', tags: 'rock' },
   { name: 'Klassik Radio', tags: 'classical' }, { name: 'Lofi Radio', tags: 'lofi, chill' },
 ];
-const swatches = Object.entries(ACCENTS).map(([id, a]) => ({ id, hex: a.hex, selected: id === 'violet' }));
+const swatches = Object.entries(ACCENTS).map(([id, a]) => ({ id, hex: a.hex, selected: id === 'blue' }));
 
 // The YouTube browser: sample videos (titles from real feeds, with emoji and long words).
 const ytItems = [

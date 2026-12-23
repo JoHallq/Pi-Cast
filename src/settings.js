@@ -23,8 +23,8 @@ const placeOk = (v) => v === null || (isObject(v) && typeof v.name === 'string' 
 
 // Each setting: default value and a validator for incoming values.
 const SCHEMA = {
-  accent: { def: 'violet', ok: (v) => v === 'custom' || v in ACCENTS },
-  customAccent: { def: '#A898FF', ok: isHex },
+  accent: { def: 'blue', ok: (v) => v === 'custom' || v in ACCENTS },
+  customAccent: { def: '#338CED', ok: isHex },
   // Drifting glows on the boot splash and the home backdrop.
   bootAnimation: { def: true, ok: bool },
   // UI sounds and the startup sound.

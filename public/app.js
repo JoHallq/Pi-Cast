@@ -122,17 +122,8 @@ function setConnected(on) {
 function applyTheme(settings) {
   const t = themeFor(settings);
   const root = document.documentElement.style;
-  root.setProperty('--bg', t.phone);
-  root.setProperty('--text', t.text);
-  root.setProperty('--muted', t.muted);
-  root.setProperty('--surface', t.surface);
-  root.setProperty('--line', t.line);
-  root.setProperty('--dim', t.dim);
+  // Colours, fonts and corners are fixed in app.css (same look as the dashboard).
   root.setProperty('--accent', t.accent);
-  root.setProperty('--radius', `${t.radius}px`);
-  root.setProperty('--small', `${t.small}px`);
-  root.setProperty('--pill', `${t.pill}px`);
-  document.querySelector('meta[name="theme-color"]').content = t.phone;
 }
 
 // ---------- Remote ----------
@@ -153,6 +144,10 @@ function renderPill() {
 function renderStatus() {
   const s = state.status;
   if (!s) return;
+  // Button to the home's own dashboard, if config.json names one (homeUrl).
+  const home = /^https?:\/\//.test(s.homeUrl || '') ? s.homeUrl : null;
+  $('home-link').hidden = !home;
+  if (home && $('home-link').getAttribute('href') !== home) $('home-link').href = home;
   renderPill();
   $('tv-code').textContent = s.pairingCode ?? '—';
 
@@ -170,7 +165,7 @@ function renderStatus() {
   const source = active ? sourceLabel(s.kind) : '';
   const by = s.owner === 'cast' && s.senders.length ? tr('from', { name: s.senders[0] }) : '';
   $('sub').textContent = active
-    ? [s.channel, source, by].filter(Boolean).join(' · ')
+    ? [s.channel, source, by].filter(Boolean).join(' – ')
     : tr('webCastHint', { name: s.deviceName });
 
   const img = $('thumb-img');

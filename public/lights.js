@@ -116,7 +116,7 @@ export function createLights({ api, toast, getTr }) {
 
   function bulb(dev) {
     const tr = getTr();
-    const sub = !dev.online ? tr('lightsOffline') : dev.on ? `${dev.auto ? tr('lightsAuto') : tr('lightsManual')} · ${dev.brightness} %` : tr('lightsOff');
+    const sub = !dev.online ? tr('lightsOffline') : dev.on ? `${dev.auto ? tr('lightsAuto') : tr('lightsManual')} – ${dev.brightness} %` : tr('lightsOff');
     const colour = dev.mode === 'colour' ? dev.color : { h: 40, s: Math.round(20 + (100 - dev.temperature) * 0.3) };
     return el(
       'div',
@@ -136,7 +136,7 @@ export function createLights({ api, toast, getTr }) {
   function plug(dev) {
     const tr = getTr();
     let sub = !dev.online ? tr('lightsOffline') : dev.on ? tr('lightsOn') : tr('lightsOff');
-    if (dev.online && dev.on && dev.power !== undefined) sub += ` · ${dev.power} W`;
+    if (dev.online && dev.on && dev.power !== undefined) sub += ` – ${dev.power} W`;
     const sun = view.sun;
     const sunSwitch = el('button', {
       type: 'button',
@@ -179,7 +179,7 @@ export function createLights({ api, toast, getTr }) {
     const enabled = view.wakeEnabled !== false;
     let sub = !w ? tr('lightsWakeNone')
       : tr(w.active ? 'lightsWakeActive' : 'lightsWakeSet', { time: time(w.at), room: room ?? '' });
-    if (!enabled) sub = w ? `${tr('lightsWakeOff')} · ${sub}` : tr('lightsWakeOff');
+    if (!enabled) sub = w ? `${tr('lightsWakeOff')} – ${sub}` : tr('lightsWakeOff');
     const onOff = el('button', {
       type: 'button',
       class: 'switch',
@@ -241,7 +241,7 @@ export function createLights({ api, toast, getTr }) {
       el(
         'div',
         { class: 'l-head' },
-        el('div', { class: 'l-text' }, el('span', {}, d.name || d.mac), el('span', {}, `${d.ip} · ${d.mac}`)),
+        el('div', { class: 'l-text' }, el('span', {}, d.name || d.mac), el('span', {}, `${d.ip} – ${d.mac}`)),
         el('button', {
           type: 'button',
           class: 'text-btn',
@@ -274,7 +274,7 @@ export function createLights({ api, toast, getTr }) {
       'section',
       { class: 'group' },
       el('h2', { class: 'section-label' }, tr('presenceTitle')),
-      el('p', { class: 'hint' }, sub + (p.error ? ` · ${tr('presenceFritzError')}` : '')),
+      el('p', { class: 'hint' }, sub + (p.error ? ` – ${tr('presenceFritzError')}` : '')),
       rows.length ? el('div', { class: 'list' }, ...rows) : null,
       picks.length ? el('div', { class: 'list' }, ...picks) : null,
       netDevices && !picks.length ? el('p', { class: 'hint' }, tr('presenceNoDevices')) : null,

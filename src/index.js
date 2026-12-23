@@ -84,6 +84,7 @@ function getStatus() {
   return {
     ...playback.status(),
     deviceName: settings.get().deviceName,
+    homeUrl: config.homeUrl || null,
     pairingCode: cast.pairingCode,
     senders: cast.senders(),
   };
